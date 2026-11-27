@@ -542,7 +542,7 @@ diff --git a/src/mlwf.F b/src/mlwf.F
 diff --git a/src/fock_glb.F b/src/fock_glb.F
 --- a/src/fock_glb.F
 +++ b/src/fock_glb.F
-@@ -62,6 +62,23 @@
+@@ -62,6 +62,24 @@
  
    !> cutoff for HF kernel applicable to 0 and 3 dimensional systems (molecules)
    REAL(q),SAVE :: HFRCUT=0
@@ -552,7 +552,8 @@ diff --git a/src/fock_glb.F b/src/fock_glb.F
 +  INTEGER, SAVE :: WINT_CUTOFF_MODE=WINT_CUTOFF_NATIVE
 +  ! Frozen-orbital physical interaction, independent of cutoff geometry.
 +  INTEGER, PARAMETER :: WINT_MODEL_BARE=0, WINT_MODEL_YUKAWA=1, WINT_MODEL_RK_SHEET=2, &
-+     WINT_MODEL_RK2D=3, WINT_MODEL_DUAL_GATE=4, WINT_MODEL_DUAL_GATE_RADIAL=5
++     WINT_MODEL_RK2D=3, WINT_MODEL_DUAL_GATE=4, WINT_MODEL_DUAL_GATE_RADIAL=5, &
++     WINT_MODEL_DUAL_GATE_SHEET=6
 +  INTEGER, PARAMETER :: WINT_BOUNDARY_BVK=0, WINT_BOUNDARY_SLAB=1
 +  INTEGER, SAVE :: WINT_BOUNDARY=WINT_BOUNDARY_BVK
 +  INTEGER, SAVE :: WINT_MODEL=WINT_MODEL_BARE
@@ -660,7 +661,7 @@ diff --git a/src/fock.F b/src/fock.F
  !
  ! read in AEXX amount of exact exchange and AGGAX and/or MGGAX (default 1-AEXX)
  !
-@@ -911,6 +958,205 @@
+@@ -911,6 +958,210 @@
  GPOMP !$OMP TARGET UPDATE TO(CMBJ_TYP,LMETA_SC_CMBJ)
  
      END SUBROUTINE XC_FOCK_READER
@@ -677,7 +678,7 @@ diff --git a/src/fock.F b/src/fock.F
 +      LOGICAL, INTENT(IN) :: LOPEN
 +      INTEGER, INTENT(IN) :: IU0,IU5
 +      LOGICAL :: HAS_KERNEL,HAS_KAPPA,HAS_EPS,HAS_BOUNDARY,HAS_R0,HAS_GATE,HAS_Z0,HAS_NORMAL,HAS_OHNO
-+      LOGICAL :: IS_GATE
++      LOGICAL :: IS_GATE,IS_SHEET
 +      INTEGER :: IERR,N
 +      REAL(q) :: REQUESTED_CUTOFF,NSCALE
 +      CHARACTER(64) :: NAME,BOUNDARY_NAME
@@ -739,9 +740,11 @@ diff --git a/src/fock.F b/src/fock.F
 +         WINT_MODEL=WINT_MODEL_DUAL_GATE
 +      CASE('DUAL_GATE_RADIAL')
 +         WINT_MODEL=WINT_MODEL_DUAL_GATE_RADIAL
++      CASE('DUAL_GATE_SHEET')
++         WINT_MODEL=WINT_MODEL_DUAL_GATE_SHEET
 +      CASE DEFAULT
 +         CALL vtutor%error('Unknown WINT_KERNEL: '//TRIM(NAME)// &
-+            '; supported: BARE, YUKAWA, RK_SHEET, RK2D, DUAL_GATE, DUAL_GATE_RADIAL')
++            '; supported: BARE, YUKAWA, RK_SHEET, RK2D, DUAL_GATE, DUAL_GATE_RADIAL, DUAL_GATE_SHEET')
 +      END SELECT
 +      BOUNDARY_NAME='BVK_WS'
 +      IF (HAS_BOUNDARY) THEN
@@ -816,13 +819,16 @@ diff --git a/src/fock.F b/src/fock.F
 +         CALL vtutor%error('WINT_KAPPA is only valid for WINT_KERNEL=YUKAWA')
 +      IF (WINT_MODEL==WINT_MODEL_YUKAWA.AND..NOT.HAS_KAPPA) &
 +         CALL vtutor%error('WINT_KERNEL=YUKAWA requires explicit WINT_KAPPA in Angstrom^-1')
-+      IF (HAS_R0.AND.WINT_MODEL/=WINT_MODEL_RK_SHEET.AND.WINT_MODEL/=WINT_MODEL_RK2D) &
-+         CALL vtutor%error('WINT_R0 is only valid for RK_SHEET or RK2D')
-+      IF ((WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D).AND..NOT.HAS_R0) &
++      IS_SHEET=WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D.OR. &
++               WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET
++      IF (HAS_R0.AND..NOT.IS_SHEET) &
++         CALL vtutor%error('WINT_R0 is only valid for RK_SHEET, RK2D or DUAL_GATE_SHEET')
++      IF (IS_SHEET.AND..NOT.HAS_R0) &
 +         CALL vtutor%error('WINT_KERNEL='//TRIM(NAME)//' requires explicit WINT_R0 in Angstrom')
-+      IS_GATE=WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL
++      IS_GATE=WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR. &
++              WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET
 +      IF (HAS_GATE.AND..NOT.IS_GATE) &
-+         CALL vtutor%error('WINT_GATE_D is only valid for DUAL_GATE or DUAL_GATE_RADIAL')
++         CALL vtutor%error('WINT_GATE_D is only valid for DUAL_GATE, DUAL_GATE_RADIAL or DUAL_GATE_SHEET')
 +      IF (IS_GATE.AND..NOT.HAS_GATE) &
 +         CALL vtutor%error('WINT_KERNEL='//TRIM(NAME)//' requires explicit WINT_GATE_D in Angstrom')
 +      IF (HAS_OHNO.AND.WINT_MODEL/=WINT_MODEL_DUAL_GATE_RADIAL) &
@@ -866,7 +872,7 @@ diff --git a/src/fock.F b/src/fock.F
  
  
  !**********************************************************************
-@@ -1994,6 +2240,244 @@
+@@ -1994,6 +2245,255 @@
  ! 
  !**********************************************************************
  
@@ -877,15 +883,15 @@ diff --git a/src/fock.F b/src/fock.F
 +      USE lattice, ONLY: latt
 +      USE full_kpoints, ONLY: KPOINTS_FULL, CHECK_FULL_KPOINTS
 +      USE ws_coulomb, ONLY: ws_init, ws_get, ws_info, ws_init_pair, ws_get_screened
-+      USE wint_layered, ONLY: wlayer_init,wlayer_info
++      USE wint_layered, ONLY: wlayer_init,wlayer_info,wlayer_cross_info
 +      USE iso_fortran_env, ONLY: int64
 +      USE tutor, ONLY: vtutor
 +      IMPLICIT NONE
 +      TYPE(latt), INTENT(IN) :: LATT_CUR
 +      INTEGER, INTENT(IN) :: IU6
-+      INTEGER :: NK(3), I, IERR, NG(3), NG2(2), NTLOW, NTHIGH, MAXMODE
++      INTEGER :: NK(3), I, IERR, NG(3), NG2(2), NTLOW, NTHIGH, MAXMODE, NXQ, NXR
 +      INTEGER(int64) :: BYTES
-+      REAL(q) :: A(3,3), ALPHA, RIN, VOLUME, HEAD, LZ, QUADERR
++      REAL(q) :: A(3,3), ALPHA, RIN, VOLUME, HEAD, LZ, QUADERR, XQMAX, XTAIL
 +      CHARACTER(512) :: MSG
 +      LOGICAL, SAVE :: REPORTED=.FALSE., REPORTED_ENABLED=.FALSE.
 +      REAL(q), SAVE :: REPORTED_A(3,3)=0, REPORTED_TOL=0
@@ -943,11 +949,22 @@ diff --git a/src/fock.F b/src/fock.F
 +               CASE(WINT_MODEL_DUAL_GATE_RADIAL)
 +                  WRITE(IU6,'(A)') ' WINT_KERNEL: DUAL_GATE_RADIAL'
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_OHNO_A [Angstrom]: ',WINT_OHNO_A
++               CASE(WINT_MODEL_DUAL_GATE_SHEET)
++                  WRITE(IU6,'(A)') ' WINT_KERNEL: DUAL_GATE_SHEET'
++                  WRITE(IU6,'(A)') ' Polarizable sheet at WINT_Z0, Lambda(q)=WINT_R0*q^2, plates at WINT_Z0+-WINT_GATE_D'
 +               END SELECT
-+               IF (WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL) &
++               IF (WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR. &
++                   WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_GATE_D [Angstrom, midplane to each plate]: ',WINT_GATE_D
-+               IF (WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D) &
++               IF (WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D.OR. &
++                   WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_R0 [Angstrom]: ',WINT_R0
++               IF (WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) THEN
++                  CALL wlayer_cross_info(NXQ,NXR,XQMAX,XTAIL)
++                  WRITE(IU6,'(A,2I8)') ' WINT gate-sheet cross term Hankel nodes / retained rank: ',NXQ,NXR
++                  WRITE(IU6,'(A,2ES16.8)') ' WINT gate-sheet cross term q cutoff [1/Angstrom] / discarded SVD tail: ', &
++                     XQMAX,XTAIL
++               ENDIF
 +               IF (WINT_MODEL/=WINT_MODEL_BARE) &
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_EPS [dimensionless relative permittivity]: ',WINT_EPS
 +               IF (WINT_MODEL/=WINT_MODEL_RK2D) &
@@ -1111,7 +1128,7 @@ diff --git a/src/fock.F b/src/fock.F
      SUBROUTINE SET_GFAC_WAVEFUN(WDES1, LATT_CUR, FSG, POTFAK, ENCUT, ENCUTSOFT)
        USE constant
        USE wave
-@@ -2453,6 +2937,7 @@
+@@ -2453,6 +2953,7 @@
        INTEGER NK
  
        FSG_STORE=0
@@ -1133,7 +1150,7 @@ diff --git a/src/dmft.F b/src/dmft.F
    USE chi_base
    USE wpot
    USE lattice
-@@ -57,7 +61,181 @@
+@@ -57,7 +61,185 @@
    !print all matrix elements calculated
    REAL(q),PRIVATE, SAVE :: VCUTOFF !high cutoff of V
  
@@ -1170,10 +1187,14 @@ diff --git a/src/dmft.F b/src/dmft.F
 +       CASE(WINT_MODEL_DUAL_GATE_RADIAL)
 +          WRITE(IUNIT,'(A)') '# Interaction kernel: DUAL_GATE_RADIAL'
 +          WRITE(IUNIT,'(A,ES24.16)') '# WINT_OHNO_A [Angstrom]: ',WINT_OHNO_A
++       CASE(WINT_MODEL_DUAL_GATE_SHEET)
++          WRITE(IUNIT,'(A)') '# Interaction kernel: DUAL_GATE_SHEET'
 +       END SELECT
-+       IF (WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL) &
++       IF (WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR. &
++           WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
 +          WRITE(IUNIT,'(A,ES24.16)') '# WINT_GATE_D [Angstrom, midplane to each plate]: ',WINT_GATE_D
-+       IF (WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D) &
++       IF (WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D.OR. &
++           WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
 +          WRITE(IUNIT,'(A,ES24.16)') '# WINT_R0 [Angstrom]: ',WINT_R0
 +       IF (WINT_MODEL/=WINT_MODEL_BARE) &
 +          WRITE(IUNIT,'(A,ES24.16)') '# WINT_EPS [relative permittivity]: ',WINT_EPS
@@ -1316,7 +1337,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  !*********************************************************************
  ! 
  !> High level scheduler:
-@@ -195,6 +373,7 @@
+@@ -195,6 +377,7 @@
       !using Gaunt coeffiecients and Slater integrals
       LMAX_FOCKAE_STORE=LMAX_FOCKAE
       IF (MIMIC_US) THEN
@@ -1324,7 +1345,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         LMAXMP2=-1
       ELSE
         LMAXMP2=4
-@@ -416,6 +595,7 @@
+@@ -416,6 +599,7 @@
       USE mlwf
       USE locproj
       USE crpa, ONLY : CRPA_NUM_WAN
@@ -1332,7 +1353,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
       IMPLICIT NONE
       TYPE(wavedes) WDES
-@@ -446,6 +626,9 @@
+@@ -446,6 +630,9 @@
       INTEGER NKPTS_IRZ
       INTEGER LMAX_FOCKAE_STORE
       REAL(q) :: EFERMI(WDES%ISPIN)
@@ -1342,7 +1363,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
       GDEF, ALLOCATABLE :: CRIJKL(:,:,:,:)   !multi-centre Coulomb integrals
       PROFILING_START( 'dmft_matrix_elements')
-@@ -468,6 +651,28 @@
+@@ -468,6 +655,28 @@
          W%EFERMI = EFERMI
       ENDIF
   
@@ -1371,7 +1392,7 @@ diff --git a/src/dmft.F b/src/dmft.F
       !we need the projection matrices U_matrix and U_matrix_opt in the following
       !so if they are not stored, determine them now
       IF ( CRPA_NUM_WAN < 1) THEN
-@@ -513,6 +718,7 @@
+@@ -513,6 +722,7 @@
       !using Gaunt coeffiecients and Slater integrals
       LMAX_FOCKAE_STORE=LMAX_FOCKAE
       IF (MIMIC_US) THEN
@@ -1379,7 +1400,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         LMAXMP2=-1
       ELSE
         LMAXMP2=4
-@@ -594,6 +800,14 @@
+@@ -594,6 +804,14 @@
          ENDIF
  #endif
          ENDIF
@@ -1394,7 +1415,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
       !reduce cutoff and compute V using LMAXFOCKE = 4 and LMAXMP2 = -1
       LMAXMP2=-1
-@@ -935,6 +1149,7 @@
+@@ -935,6 +1153,7 @@
               OPEN(NEWUNIT=IUNIT,FILE=FILENAME//TRIM(ADJUSTL(EXTENSION)),STATUS='REPLACE')
                !
               ! write out positions of Ri
@@ -1402,7 +1423,7 @@ diff --git a/src/dmft.F b/src/dmft.F
               WRITE( IUNIT ,'(A)')'# File generated by VASP contains Coulomb matrix elements'
               IF( FILENAME(1:1) == 'V' )THEN
                   WRITE( IUNIT ,'(A)')'# V_ijkl = [ij,R|kl,0] '
-@@ -1119,6 +1334,7 @@
+@@ -1119,6 +1338,7 @@
         WDES,W,KPOINTS,LATT_CUR,T_INFO,P,WGW,NB_START,NB_STOP,COMEGA,LMAX,IO,WIJKL,PIJKL)
  
      USE base
@@ -1410,7 +1431,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      USE pseudo
      USE mpimy
      USE mkpoints
-@@ -1175,11 +1391,20 @@
+@@ -1175,11 +1395,20 @@
      GDEF      , ALLOCATABLE :: CRHO14(:,:)    ! one center charge
      GDEF      , ALLOCATABLE :: CRHO23(:,:)    ! one center charge
      GDEF, ALLOCATABLE :: CHAM(:,:,:,:)    ! hamilton matrix
@@ -1432,7 +1453,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      CHARACTER (LEN=16) :: FILENAME_NODE
      ! one-center terms
      TYPE (one_center_handle), POINTER :: H => NULL()
-@@ -1192,11 +1417,20 @@
+@@ -1192,11 +1421,20 @@
      INTEGER :: NQ_
      ! two electron four orbital integrals in a Wannier basis
      PROFILING_START( 'calculate_wijkl_twocentre' )
@@ -1454,7 +1475,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         CALL SET_UP_ONE_CENTER_H(WDES, P, T_INFO, LMAX, H)
      ENDIF
  
-@@ -1296,13 +1530,48 @@
+@@ -1296,13 +1534,48 @@
         IF (NQ>=0) THEN
            CALL SETWDES(WGW, WGWQ, NQ)
            NP =WGWQ%NGVECTOR
@@ -1503,7 +1524,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
               ALLOCATE(CRHO14(H%TOTAL_ENTRIES, NGLB* NGLB ), CRHO23(H%TOTAL_ENTRIES, NGLB* NGLB )) 
            ELSE
-@@ -1363,10 +1632,18 @@
+@@ -1363,10 +1636,18 @@
  !==========================================================================
            IF (NQ>=0) THEN
               CALL SETWDES(WHF%WDES,WDESK4,K4)
@@ -1522,7 +1543,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                      
               !=============================================================
               ! calculation of PIJKL
-@@ -1379,6 +1656,10 @@
+@@ -1379,6 +1660,10 @@
         ENDDO !  k1
  
         IF (NQ>=0) THEN
@@ -1533,7 +1554,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            DO N=1,NGLB*NGLB
               GCHG14(1:NP,N)=GCHG14(1:NP,N)*SQRT((1.0_q/GRIDHF%NPLWV))
            ENDDO
-@@ -1400,6 +1681,9 @@
+@@ -1400,6 +1685,9 @@
                       WPOTH%WPOT(NQ)%RESPONSEFUN(1,1,1), SIZE(WPOTH%WPOT(NQ)%RESPONSEFUN,1), GCHG14(1,1), SIZE(GCHG14,1), &
                       (0.0_q,0.0_q), GCHG23(1,1), SIZE(GCHG23,1) )
               ENDIF
@@ -1543,7 +1564,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            ELSE
               CALL ZCOPY( SIZE(GCHG14,1)*NGLB*NGLB,  GCHG14(1,1), 1, GCHG23(1,1), 1)
               ! multiply with potential factor
-@@ -1425,6 +1709,14 @@
+@@ -1425,6 +1713,14 @@
                    CRHO23(1,1), SIZE(CRHO23,1), CRHO14(1,1), SIZE(CRHO14,1), &
                    one , CHAM(1,1,1,1), SIZE(CHAM,1)*SIZE(CHAM,2))
               NFLOAT=NFLOAT+8._q*NGLB*NGLB*NGLB*NGLB*H%TOTAL_ENTRIES
@@ -1558,7 +1579,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            ENDIF
            DO N2=1,NGLB
               DO N3=1,NGLB
-@@ -1440,7 +1732,11 @@
+@@ -1440,7 +1736,11 @@
               DO R1=1,WDES%NKPTS
                  !CPHASE= EXP(CITPI* (+SUM(WDES%VKPT(:,K1)*WPOS(:,R1)-SUM(WDES%VKPT(:,K4)*WPOS(:,R1)))))
                  !> this phase factor makes much more sense: k1-k4 = q 
@@ -1570,7 +1591,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  
                  DO N1=1,NGLB
                     DO N2=1,NGLB
-@@ -1448,7 +1744,12 @@
+@@ -1448,7 +1748,12 @@
                           DO N4=1,NGLB
                              !IDX = (N4-1) * NGLB**3 + (N3-1) * NGLB**2 + (N2-1) * NGLB + N1
                              IDX = (N1-1) * NGLB**3 + (N2-1) * NGLB**2 + (N3-1) * NGLB + N4
@@ -1583,7 +1604,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                           ENDDO
                        ENDDO
                     ENDDO
-@@ -1565,9 +1866,37 @@
+@@ -1565,9 +1870,37 @@
      ENDDO ! spin
  
      IF (NQ>=0) THEN
@@ -1621,7 +1642,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  !==========================================================================
      CALL STOP_TIMING("WIJKL+",IO%IU6,XMLTAG='total')
  
-@@ -2714,7 +3043,7 @@
+@@ -2714,7 +3047,7 @@
  
    SUBROUTINE ONEELECTRON_CHARGE( WHF, H, LATT_CUR, WGW, &
         W1, K1, W4, K4, NB_START, NGLB, NFFT, &
@@ -1630,7 +1651,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
      USE wave_high
      USE constant
-@@ -2742,7 +3071,8 @@
+@@ -2742,7 +3075,8 @@
      COMPLEX(q) :: GWORK( MAX(GRIDHF%MPLWV,WGW%GRID%MPLWV))
      COMPLEX(q) :: CPHASE(GRIDHF%MPLWV)
      GDEF, ALLOCATABLE :: CRHOLM(:), CRHO_TMP(:,:) ! augmentation occupancy matrix
@@ -1640,7 +1661,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
      ! set the descriptor for wavefunctions at the point k1-k4
      ! the product w*_k4,n4(r) w_k1,n1(r) corresponds to a wavevector q
-@@ -2758,7 +3088,9 @@
+@@ -2758,7 +3092,9 @@
            str(K1) // " " // str(K4) // " " // str(NP) // " " // str(SIZE(GCHG14,1)), __FILE__, __LINE__)
      ENDIF
  
@@ -1651,7 +1672,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
         ALLOCATE(CRHO_TMP(H%TOTAL_ENTRIES,1))
      ENDIF
-@@ -2773,7 +3105,7 @@
+@@ -2773,7 +3109,7 @@
      ! to cure the problem
      CALL SETPHASE(WHF%WDES%VKPT(:,K1)-WHF%WDES%VKPT(:,K4)-WHF%WDES%VKPT(:,NQ), GRIDHF,CPHASE,LPHASE)
      ! set phase factor in fast_aug
@@ -1660,7 +1681,7 @@ diff --git a/src/dmft.F b/src/dmft.F
   
      DO N4=1,NGLB
         NB4_INTO_TOT=N4+NB_START-1
-@@ -2781,7 +3113,13 @@
+@@ -2781,7 +3117,13 @@
         DO N1=1,NGLB
            NB1_INTO_TOT=N1+NB_START-1
            
@@ -1675,7 +1696,7 @@ diff --git a/src/dmft.F b/src/dmft.F
               CALL FOCK_CHARGE_ONE_CENTER_NOINT( W1(N1), W4(N4), GWORK(1), &
                    H, CRHO_TMP, CRHOLM,  SIZE(CRHOLM))
               IF (LPHASE) THEN
-@@ -2802,7 +3140,7 @@
+@@ -2802,7 +3144,7 @@
      ENDDO
      
      ! deallocation
@@ -1684,7 +1705,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
         DEALLOCATE(CRHO_TMP)
      ENDIF
-@@ -3356,6 +3694,16 @@
+@@ -3356,6 +3698,16 @@
          ENDDO
       ENDIF 
  
@@ -1701,7 +1722,7 @@ diff --git a/src/dmft.F b/src/dmft.F
       NWLOW=-1
       CALL PROCESS_INCAR(.FALSE., IO%IU0, IO%IU5, 'NWLOW', NWLOW, IERR, WRITEXMLINCAR)
  
-@@ -3548,8 +3896,13 @@
+@@ -3548,8 +3900,13 @@
                  ELSE
                     OPEN(UNIT=99,FILE='VIJKL.'//EXTENSION,STATUS='REPLACE')
                  ENDIF
@@ -1715,7 +1736,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  WRITE( 99 ,'(A,F20.12)')'#  I   J   K   L          RE(V_IJKL)          IM(V_IJKL)'
                  !print all matrix elements into VIJKL
                  DO N4=1,NWTOT
-@@ -3567,7 +3920,9 @@
+@@ -3567,7 +3924,9 @@
                  WRITE(IO%IU6,*)
                  WRITE(IO%IU6,'(" spin components:",2I3)') ISP1,ISP2
                  ! Write WIJKL(I,I,J,J) to OUTCAR
@@ -1726,7 +1747,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_iijj:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_iijj between LOCPROJs:'
-@@ -3587,7 +3942,9 @@
+@@ -3587,7 +3946,9 @@
                     WRITE(IO%IU6,*)
                  ENDDO 
                  ! Write WIJKL(I,J,J,I) to OUTCAR
@@ -1737,7 +1758,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijji:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijji between LOCPROJs:'
-@@ -3607,7 +3964,9 @@
+@@ -3607,7 +3968,9 @@
                     WRITE(IO%IU6,*)
                  ENDDO 
                  ! Write WIJKL(I,J,I,J) to OUTCAR
@@ -1748,7 +1769,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijij:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijij between LOCPROJs:'
-@@ -3628,7 +3987,11 @@
+@@ -3628,7 +3991,11 @@
                  ENDDO 
  
                  ! Write Hubbard Kanamori parameter
@@ -1760,7 +1781,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  CTMP1 = 0
                  CTMP2 = 0
                  CTMP3 = 0
-@@ -3645,11 +4008,27 @@
+@@ -3645,11 +4012,27 @@
                  IF ( NWTOTSUB > 1 ) THEN
                     CTMP2 = CTMP2/REAL(NWTOTSUB*(NWTOTSUB-1),q)
                     CTMP3 = CTMP3/REAL(NWTOTSUB*(NWTOTSUB-1),q) 
@@ -3512,7 +3533,7 @@ diff --git a/src/wint_layered.F b/src/wint_layered.F
 new file mode 100644
 --- /dev/null
 +++ b/src/wint_layered.F
-@@ -0,0 +1,940 @@
+@@ -0,0 +1,1161 @@
 +! Physical layered interactions on fixed Fourier pair densities.
 +MODULE wint_layered
 +  USE iso_fortran_env, ONLY: real64,int64,int32
@@ -3526,6 +3547,7 @@ new file mode 100644
 +  INTEGER(int64), PARAMETER :: memory_limit=536870912_int64
 +  INTEGER, PARAMETER :: panel_order=24
 +  PUBLIC :: wlayer_init,wlayer_apply,wlayer_block,wlayer_normal,wlayer_info,wlayer_reset
++  PUBLIC :: wlayer_cross_info
 +  LOGICAL, SAVE :: ready=.false.
 +  INTEGER, SAVE :: model_s=0,mesh_s(3)=0,grid_s(2)=0,override_s(2)=0,mmax_s=-1
 +  REAL(dp), SAVE :: a_s(3,3)=0,normal_s(3)=0,b_s(3,2)=0,zsign_s=1
@@ -3534,13 +3556,29 @@ new file mode 100644
 +  INTEGER(int64), SAVE :: bytes_s=0,peak_s=0,reserve_input_s=0
 +  REAL(dp), ALLOCATABLE, SAVE :: tl(:),wl(:),xh(:),wh(:),plane(:,:,:)
 +  REAL(dp), ALLOCATABLE, SAVE :: mt(:,:,:)
++  ! DUAL_GATE_SHEET cross term X=W-G_D-dW_RK: Hankel nodes, compressed J0 planes.
++  INTEGER, SAVE :: nxq_s=0,nxr_s=0
++  REAL(dp), SAVE :: xqmax_s=0,xtail_s=0
++  REAL(dp), ALLOCATABLE, SAVE :: xq(:),xw(:),xu(:,:),xplane(:,:,:)
 +CONTAINS
 +  SUBROUTINE wlayer_reset()
 +    IF (ALLOCATED(tl)) DEALLOCATE(tl,wl)
 +    IF (ALLOCATED(xh)) DEALLOCATE(xh,wh)
 +    IF (ALLOCATED(plane)) DEALLOCATE(plane)
 +    IF (ALLOCATED(mt)) DEALLOCATE(mt)
++    IF (ALLOCATED(xq)) DEALLOCATE(xq,xw)
++    IF (ALLOCATED(xu)) DEALLOCATE(xu)
++    IF (ALLOCATED(xplane)) DEALLOCATE(xplane)
 +    ready=.false.;mmax_s=-1;qmax_s=-1;bytes_s=0;peak_s=0;reserve_input_s=0;quaderr_s=0
++    nxq_s=0;nxr_s=0;xqmax_s=0;xtail_s=0
++  END SUBROUTINE
++
++  ! Gate-sheet cross term: Hankel nodes, retained rank, momentum cutoff and
++  ! the relative Frobenius norm of the discarded singular values.
++  SUBROUTINE wlayer_cross_info(nq,rank,qmax,tail)
++    INTEGER, INTENT(OUT) :: nq,rank
++    REAL(dp), INTENT(OUT) :: qmax,tail
++    nq=nxq_s;rank=nxr_s;qmax=xqmax_s;tail=xtail_s
 +  END SUBROUTINE
 +
 +  SUBROUTINE wlayer_info(ngrid,rin,alpha,lz,bytes,ntlow,nthigh,maxmode,quad_error)
@@ -3573,7 +3611,7 @@ new file mode 100644
 +        .NOT.ALL(ieee_is_finite([kappa,epsilon_r,r0,gate_d,soft_length,z0,tol]))) THEN
 +      ierr=1;message='Layered kernel parameters and lattice must be finite';RETURN
 +    ENDIF
-+    IF (model<0.OR.model>5.OR.ANY(mesh<1).OR.mesh(3)/=1.OR.kappa<0.OR.r0<0.OR.epsilon_r<=0.OR. &
++    IF (model<0.OR.model>6.OR.ANY(mesh<1).OR.mesh(3)/=1.OR.kappa<0.OR.r0<0.OR.epsilon_r<=0.OR. &
 +        tol<=0.OR.tol>1e-2_dp) THEN
 +      ierr=1;message='Invalid layered model, mesh, screening, permittivity or tolerance';RETURN
 +    ENDIF
@@ -3599,7 +3637,7 @@ new file mode 100644
 +        1e-10_dp*MAXVAL(ABS(aprim))) THEN
 +      ierr=1;message='SLAB_WS requires the third lattice vector perpendicular to the in-plane lattice';RETURN
 +    ENDIF
-+    IF (model==4.AND.gate_d<=0.5_dp*nn) THEN
++    IF ((model==4.OR.model==6).AND.gate_d<=0.5_dp*nn) THEN
 +      ierr=1;message='Both gate planes must enclose the entire centered normal integration cell';RETURN
 +    ENDIF
 +    ng=ngrid(1:2)
@@ -3639,6 +3677,11 @@ new file mode 100644
 +      ierr=1;message='Layered geometry is outside floating point range';RETURN
 +    ENDIF
 +    bandwidth=2*alpha_s*SQRT(-LOG(tol_s))
++    IF (model_s==6.AND.r0_s>0) THEN
++      ! Every cross-term coefficient carries at least exp(-q(2d-L/2)) on the cell.
++      xqmax_s=-LOG(MIN(1e-13_dp,tol_s*1e-5_dp))/(2*d_s-0.5_dp*lz_s)
++      bandwidth=MAX(bandwidth,xqmax_s)
++    ENDIF
 +    DO i=1,2
 +      vec=aprim(:,i)*REAL(mesh(i),dp)
 +      DO WHILE(REAL(ng(i),dp)<=bandwidth*SQRT(SUM(vec*vec))/pi)
@@ -3670,7 +3713,7 @@ new file mode 100644
 +    grid_s=ng
 +    first=MIN(alpha_s,1/lz_s)
 +    IF (r0_s>1/first) first=1/r0_s
-+    IF (model_s==4) first=MIN(first,1/d_s)
++    IF (model_s==4.OR.model_s==6) first=MIN(first,1/d_s)
 +    IF (model_s==5.AND.MAX(d_s,ohno_s)>1/first) first=1/MAX(d_s,ohno_s)
 +    CALL panels(first,alpha_s,tl,wl,ierr)
 +    IF (ierr/=0) THEN
@@ -3704,7 +3747,198 @@ new file mode 100644
 +      plane(:,:,k)=REAL(work,dp)*(area_s/REAL(INT(ng(1),int64)*INT(ng(2),int64),dp))
 +    ENDDO
 +    bytes_s=8_int64*SIZE(plane,kind=int64)+16_int64*SIZE(tl,kind=int64)+16777216_int64
++    IF (model_s==6.AND.r0_s>0) THEN
++      CALL cross_init(dist,work,bytes_s+24_int64*INT(ng(1),int64)*INT(ng(2),int64),ierr,message)
++      IF (ierr/=0) THEN
++        CALL wlayer_reset();RETURN
++      ENDIF
++      bytes_s=bytes_s+8_int64*SIZE(xplane,kind=int64)+8_int64*SIZE(xu,kind=int64)+16_int64*INT(nxq_s,int64)
++    ENDIF
 +    ready=.true.
++  END SUBROUTINE
++
++  ! Cross term of DUAL_GATE_SHEET, X=W-G_D-dW_RK. It is smooth and decays in
++  ! q, so its WS window uses J0(q|rho|) planes on Hankel nodes instead of a
++  ! heat-kernel sum. The node index is compressed by an SVD of X(q_k;|z|,|z'|)
++  ! sampled on the half cell; the planes are accumulated in that basis.
++  SUBROUTINE cross_init(dist,work,base,ierr,message)
++    REAL(dp), INTENT(IN) :: dist(:,:)
++    COMPLEX(dp), INTENT(INOUT) :: work(:,:)
++    INTEGER(int64), INTENT(IN) :: base
++    INTEGER, INTENT(OUT) :: ierr
++    CHARACTER(*), INTENT(OUT) :: message
++    INTEGER, PARAMETER :: ns=48,nb=8,kmax=8192
++    REAL(dp) :: rmax,h0,hcap,lo,hi,xx(panel_order),ww(panel_order),za(ns),wa(ns)
++    REAL(dp) :: total,tail,thr,vt(1,1),query(1),f
++    REAL(dp), ALLOCATABLE :: a(:,:),u(:,:),sv(:),wk(:),batch(:,:)
++    INTEGER :: np,k,p,i,j,col,nsamp,ks,npix,lwork,info,rank,kb,k0,stat
++    INTEGER(int64) :: need
++    ierr=0;message=''
++    npix=SIZE(dist,1)*SIZE(dist,2)
++    rmax=SQRT(MAXVAL(dist))
++    ! Poles nearest the real axis lie near i*pi/(2(d+r0)); J0(q*rho) needs q-panels below 12/rmax.
++    hcap=12/MAX(rmax,lz_s)
++    h0=MIN(1/(d_s+r0_s),hcap)
++    np=0;lo=0
++    DO WHILE(lo<xqmax_s)
++      hi=MIN(xqmax_s,MERGE(h0,lo+MIN(hcap,lo),lo==0))
++      np=np+1;lo=hi
++      IF (np*panel_order>kmax) THEN
++        ierr=2;message='Gate-sheet cross term needs more than 8192 momentum nodes';RETURN
++      ENDIF
++    ENDDO
++    nxq_s=np*panel_order
++    ALLOCATE(xq(nxq_s),xw(nxq_s),STAT=stat)
++    IF (stat/=0) THEN
++      ierr=2;message='Gate-sheet cross-term node allocation failed';RETURN
++    ENDIF
++    CALL legendre(panel_order,xx,ww)
++    lo=0
++    DO p=1,np
++      hi=MIN(xqmax_s,MERGE(h0,lo+MIN(hcap,lo),lo==0))
++      k=(p-1)*panel_order
++      xq(k+1:k+panel_order)=0.5_dp*((hi-lo)*xx+(hi+lo))
++      xw(k+1:k+panel_order)=0.5_dp*(hi-lo)*ww*xq(k+1:k+panel_order)/(2*pi)
++      lo=hi
++    ENDDO
++    ! X(q;a,b)=X(q;b,a); sampling a<=b with sqrt(2) off-diagonal weights keeps the Gram matrix.
++    CALL legendre(ns,za,wa)
++    za=0.25_dp*lz_s*(za+1);wa=0.25_dp*lz_s*wa
++    nsamp=ns*(ns+1)/2;ks=MIN(nxq_s,nsamp)
++    CALL DGESVD('S','N',nxq_s,nsamp,query,nxq_s,query,query,nxq_s,vt,1,query,-1,info)
++    lwork=MAX(1,INT(query(1)))
++    need=base+8_int64*INT(nxq_s,int64)*INT(nsamp+ks,int64)+8_int64*INT(ks+lwork,int64)
++    IF (need>memory_limit) THEN
++      ierr=2;message='Gate-sheet cross-term compression exceeds 512 MiB additional workspace';RETURN
++    ENDIF
++    peak_s=MAX(peak_s,need)
++    ALLOCATE(a(nxq_s,nsamp),u(nxq_s,ks),sv(ks),wk(lwork),STAT=stat)
++    IF (stat/=0) THEN
++      ierr=2;message='Gate-sheet cross-term compression allocation failed';RETURN
++    ENDIF
++    col=0
++    DO j=1,ns
++      DO i=1,j
++        col=col+1;f=SQRT(wa(i)*wa(j))
++        IF (i/=j) f=f*SQRT(2._dp)
++        DO k=1,nxq_s
++          a(k,col)=xw(k)*cross_shape(xq(k),za(i),za(j))*f
++        ENDDO
++      ENDDO
++    ENDDO
++    CALL DGESVD('S','N',nxq_s,nsamp,a,nxq_s,sv,u,nxq_s,vt,1,wk,lwork,info)
++    DEALLOCATE(a,wk)
++    IF (info/=0) THEN
++      ierr=3;message='Gate-sheet cross-term SVD failed';RETURN
++    ENDIF
++    total=SUM(sv**2)
++    IF (.NOT.ieee_is_finite(total).OR.total<=0) THEN
++      ierr=3;message='Gate-sheet cross term is not finite';RETURN
++    ENDIF
++    ! The block sums over nodes, so the tail is scaled by the node count.
++    thr=MAX(1e-12_dp,tol_s*1e-4_dp)**2*total/REAL(nxq_s,dp)
++    tail=0;rank=ks
++    DO WHILE(rank>1)
++      IF (tail+sv(rank)**2>thr) EXIT
++      tail=tail+sv(rank)**2;rank=rank-1
++    ENDDO
++    xtail_s=SQRT(tail/total);nxr_s=rank
++    need=base+8_int64*INT(npix,int64)*INT(rank+nb,int64)+8_int64*INT(nxq_s,int64)*INT(rank+ks,int64)
++    IF (need>memory_limit) THEN
++      ierr=2;message='Gate-sheet cross-term planes exceed 512 MiB additional workspace';RETURN
++    ENDIF
++    peak_s=MAX(peak_s,need)
++    ALLOCATE(xu(nxq_s,rank),xplane(SIZE(dist,1),SIZE(dist,2),rank),batch(npix,nb),STAT=stat)
++    IF (stat/=0) THEN
++      ierr=2;message='Gate-sheet cross-term plane allocation failed';RETURN
++    ENDIF
++    xu=u(:,1:rank)
++    DEALLOCATE(u,sv)
++    xplane=0
++    k0=1;kb=0
++    DO k=1,nxq_s
++      work=CMPLX(BESSEL_J0(xq(k)*SQRT(dist)),0._dp,dp)
++      DO j=1,SIZE(work,2)
++        CALL fft1(work(:,j))
++      ENDDO
++      DO i=1,SIZE(work,1)
++        CALL fft1(work(i,:))
++      ENDDO
++      kb=kb+1
++      batch(:,kb)=RESHAPE(REAL(work,dp),[npix])*(area_s/REAL(npix,dp))
++      IF (kb==nb.OR.k==nxq_s) THEN
++        CALL DGEMM('N','N',npix,rank,kb,1._dp,batch,npix,xu(k0,1),nxq_s,1._dp,xplane,npix)
++        k0=k+1;kb=0
++      ENDIF
++    ENDDO
++    DEALLOCATE(batch)
++    IF (.NOT.ALL(ieee_is_finite(xplane))) THEN
++      ierr=3;message='Gate-sheet cross-term planes are not finite';RETURN
++    ENDIF
++  END SUBROUTINE
++
++  ! exp(x)-1 without cancellation near zero.
++  PURE REAL(dp) FUNCTION em1(x) RESULT(r)
++    REAL(dp), INTENT(IN) :: x
++    REAL(dp) :: t
++    IF (ABS(x)<0.5_dp) THEN
++      t=TANH(0.5_dp*x);r=2*t/(1-t)
++    ELSE
++      r=EXP(x)-1
++    ENDIF
++  END FUNCTION
++
++  ! X/(2 pi r0/eps) at a=|z|, b=|z'| (sheet and midplane at z=0). With u=exp(-2qd),
++  ! D=(1+u)^2+r0 q (1-u^2), X=e^{-q(a+b)}/(1+r0q)-(e^{-qa}-u e^{qa})(e^{-qb}-u e^{qb})/D
++  ! is written so that every term carries u and nothing cancels at large q.
++  PURE REAL(dp) FUNCTION cross_shape(q,a,b) RESULT(x)
++    REAL(dp), INTENT(IN) :: q,a,b
++    REAL(dp) :: u,opu,omu,rq,den
++    u=EXP(-2*q*d_s);opu=1+u;omu=-em1(-2*q*d_s);rq=r0_s*q
++    den=opu*(opu+rq*omu)
++    x=u*(2+u-rq*u)/((1+rq)*den)*EXP(-q*(a+b))+ &
++      (EXP(-q*(2*d_s-(a-b)))+EXP(-q*(2*d_s+(a-b)))-EXP(-q*(4*d_s-a-b)))/den
++  END FUNCTION
++
++  ! Normal Galerkin matrices of the compressed cross term. On the centered cell
++  ! int cos(k_m z) e^{-q|z|} dz = phi_m, and e^{q|z|} gives e^{qL/2}(-1)^m phi_m,
++  ! so each Hankel node is rank one within each parity class.
++  SUBROUTINE cross_modes(mmax,mx)
++    INTEGER, INTENT(IN) :: mmax
++    REAL(dp), INTENT(OUT) :: mx((2*mmax+1)**2,nxr_s)
++    REAL(dp) :: phi(-mmax:mmax),c(0:1,0:1)
++    REAL(dp), ALLOCATABLE :: m(:,:)
++    REAL(dp) :: q,em,e,kap,u,opu,omu,rq,den,aa,bp,cp,pref
++    INTEGER :: k,i,j
++    ALLOCATE(m(-mmax:mmax,-mmax:mmax))
++    mx=0
++    DO k=1,nxq_s
++      q=xq(k);em=em1(-0.5_dp*q*lz_s);e=1+em
++      DO i=-mmax,mmax
++        kap=2*pi*REAL(i,dp)/lz_s
++        IF (i==0) THEN
++          phi(i)=-2*em/q
++        ELSE IF (MODULO(i,2)==0) THEN
++          phi(i)=-2*q*em/(q*q+kap*kap)
++        ELSE
++          phi(i)=2*q*(1+e)/(q*q+kap*kap)
++        ENDIF
++      ENDDO
++      u=EXP(-2*q*d_s);opu=1+u;omu=-em1(-2*q*d_s);rq=r0_s*q
++      den=opu*(opu+rq*omu)
++      aa=u*(2+u-rq*u)/((1+rq)*den)
++      bp=EXP(-q*(2*d_s-0.5_dp*lz_s))/den
++      cp=EXP(-q*(4*d_s-lz_s))/den
++      ! Parity factors: B' multiplies (-1)^i+(-1)^j, C' multiplies -(-1)^(i+j).
++      c(0,0)=aa+2*bp-cp;c(1,1)=aa-2*bp-cp;c(0,1)=aa+cp;c(1,0)=c(0,1)
++      pref=xw(k)*2*pi*r0_s/(eps_s*lz_s)
++      DO j=-mmax,mmax
++        DO i=-mmax,mmax
++          m(i,j)=pref*phi(i)*phi(j)*c(MODULO(i,2),MODULO(j,2))
++        ENDDO
++      ENDDO
++      CALL DGER((2*mmax+1)**2,nxr_s,1._dp,m,1,xu(k,1),nxq_s,mx,(2*mmax+1)**2)
++    ENDDO
 +  END SUBROUTINE
 +
 +  SUBROUTINE panels(first,last,x,w,ierr)
@@ -3757,10 +3991,12 @@ new file mode 100644
 +    IF (ALLOCATED(xh)) DEALLOCATE(xh,wh)
 +    mmax_s=-1;qmax_s=-1
 +    bytes_s=8_int64*SIZE(plane,kind=int64)+16_int64*SIZE(tl,kind=int64)+16777216_int64
++    IF (nxr_s>0) bytes_s=bytes_s+8_int64*SIZE(xplane,kind=int64)+8_int64*SIZE(xu,kind=int64)+ &
++                         16_int64*INT(nxq_s,int64)
 +    scale=MAX(alpha_s,qmax,kappa_s,2*pi*REAL(mmax,dp)/lz_s,1/lz_s)
 +    first=1/scale;last=1/alpha_s
 +    IF (r0_s>0) first=MIN(first,r0_s)
-+    IF (model_s==4) first=MIN(first,2*d_s-lz_s)
++    IF (model_s==4.OR.model_s==6) first=MIN(first,2*d_s-lz_s)
 +    IF (model_s==5) THEN
 +      first=MIN(first,d_s)
 +      IF (ohno_s>0) first=MIN(first,ohno_s)
@@ -3774,13 +4010,13 @@ new file mode 100644
 +    ENDIF
 +    n=2*mmax+1
 +    need=bytes_s+reserve_input_s+16_int64*SIZE(xh,kind=int64)+ &
-+         8_int64*INT(n,int64)*INT(n,int64)*INT(SIZE(tl)+SIZE(xh),int64)+ &
++         8_int64*INT(n,int64)*INT(n,int64)*INT(SIZE(tl)+SIZE(xh)+nxr_s,int64)+ &
 +         64_int64*INT(n,int64)*INT(n,int64)+1048576_int64
 +    IF (need>memory_limit) THEN
 +      ierr=2;message='Layered normal projection exceeds 512 MiB additional workspace';RETURN
 +    ENDIF
 +    peak_s=MAX(peak_s,need)
-+    ALLOCATE(mt(-mmax:mmax,-mmax:mmax,SIZE(tl)+SIZE(xh)),STAT=stat)
++    ALLOCATE(mt(-mmax:mmax,-mmax:mmax,SIZE(tl)+SIZE(xh)+nxr_s),STAT=stat)
 +    IF (stat/=0) THEN
 +      ierr=2;message='Layered normal projection allocation failed';RETURN
 +    ENDIF
@@ -3795,8 +4031,11 @@ new file mode 100644
 +      ! dt=dx/x² cancels the x² in the analytic plane Gaussian.
 +      mt(:,:,SIZE(tl)+k)=mt(:,:,SIZE(tl)+k)*(2*sqrtpi)*wh(k)/eps_s
 +    ENDDO
++    IF (nxr_s>0) CALL cross_modes(mmax,mt(:,:,SIZE(tl)+SIZE(xh)+1:))
 +    bytes_s=8_int64*SIZE(plane,kind=int64)+16_int64*(SIZE(tl,kind=int64)+SIZE(xh,kind=int64))+ &
 +         8_int64*SIZE(mt,kind=int64)+16777216_int64
++    IF (nxr_s>0) bytes_s=bytes_s+8_int64*SIZE(xplane,kind=int64)+8_int64*SIZE(xu,kind=int64)+ &
++                         16_int64*INT(nxq_s,int64)
 +    mmax_s=mmax;qmax_s=qmax
 +  END SUBROUTINE
 +
@@ -3826,7 +4065,8 @@ new file mode 100644
 +      matrix(0,0)=lz_s*sheet_ratio(0._dp,r0_s,t)
 +      RETURN
 +    ENDIF
-+    IF (model_s==4) THEN
++    ! DUAL_GATE_SHEET reuses the gate images, then adds the free-sheet term below.
++    IF (model_s==4.OR.model_s==6) THEN
 +      td=t*d_s;dg=d_s/lz_s
 +      IF (td<0.8_dp) THEN
 +        lim=CEILING(4*td*tailcut/pi)
@@ -3845,7 +4085,7 @@ new file mode 100644
 +            matrix(:,j)=matrix(:,j)+weight*v*v(j)
 +          ENDDO
 +        ENDDO
-+        RETURN
++        GOTO 70
 +      ENDIF
 +      CALL gaussian_moments(eta,0._dp,mmax,s,c,ierr)
 +      IF (ierr/=0) GOTO 90
@@ -3877,7 +4117,7 @@ new file mode 100644
 +      ELSE
 +        CALL difference_matrix(s,c,mmax,matrix)
 +      ENDIF
-+      RETURN
++      GOTO 70
 +    ENDIF
 +    CALL gaussian_moments(eta,0._dp,mmax,s,c,ierr)
 +    IF (ierr/=0) GOTO 90
@@ -3886,7 +4126,8 @@ new file mode 100644
 +      matrix=matrix*weight
 +      RETURN
 +    ENDIF
-+    IF (model_s==2.AND.r0_s>0) THEN
++70  CONTINUE
++    IF ((model_s==2.OR.model_s==6).AND.r0_s>0) THEN
 +      CALL sheet_moments(t,mmax,s,c,ss,cc,ierr)
 +      IF (ierr/=0) GOTO 90
 +      DO j=-mmax,mmax
@@ -4156,8 +4397,9 @@ new file mode 100644
 +    mmax=MAXVAL(ABS(ig(3,:)))
 +    CALL ensure_modes(MAX(mmax,mmax_s),MAX(SQRT(q2),qmax_s),ierr,message)
 +    IF (ierr/=0) RETURN
-+    nt=SIZE(tl)+SIZE(xh)
-+    need=bytes_s+reserve_input_s+8_int64*SIZE(mt,kind=int64)+8_int64*INT(2*mmax_s+1,int64)**2+16_int64*INT(n,int64)**2+8_int64*INT(nt,int64)
++    nt=SIZE(tl)+SIZE(xh)+nxr_s
++    ! bytes_s already contains the normal matrices mt.
++    need=bytes_s+reserve_input_s+8_int64*INT(2*mmax_s+1,int64)**2+16_int64*INT(n,int64)**2+8_int64*INT(nt,int64)
 +    IF (need>memory_limit) THEN
 +      ierr=2;message='Layered operator block exceeds workspace cap';RETURN
 +    ENDIF
@@ -4167,6 +4409,7 @@ new file mode 100644
 +    IF (.NOT.ANY(ABS(modes)>=grid_s/2)) THEN
 +      ix=MODULO(modes,grid_s)+1
 +      weights(1:SIZE(tl))=plane(ix(1),ix(2),:)
++      IF (nxr_s>0) weights(SIZE(tl)+SIZE(xh)+1:nt)=xplane(ix(1),ix(2),:)
 +    ENDIF
 +    DO k=1,SIZE(xh)
 +      x=SQRT(q2)*xh(k)/2
@@ -4248,8 +4491,7 @@ new file mode 100644
 +    largest=MAX(largest,n-start+1)
 +    need=bytes_s+reserve_input_s+8_int64*INT(n,int64)+32_int64*INT(largest,int64)**2+ &
 +      64_int64*INT(largest,int64)*INT(np,int64)+12_int64*INT(largest,int64)+ &
-+      8_int64*INT(2*mmax_s+1,int64)**2+8_int64*INT(SIZE(tl)+SIZE(xh),int64)+ &
-+      8_int64*SIZE(mt,kind=int64)
++      8_int64*INT(2*mmax_s+1,int64)**2+8_int64*INT(SIZE(tl)+SIZE(xh)+nxr_s,int64)
 +    IF (need>memory_limit) THEN
 +      ierr=2;message='Layered application exceeds 512 MiB additional workspace';reserve_input_s=0;RETURN
 +    ENDIF
