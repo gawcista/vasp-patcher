@@ -4,7 +4,5 @@
 !.gitattributes
 !.gitignore
 !README.md
-!SOURCE_IDENTITIES.json
 !apply_patch.sh
-!manifest.sha256
-!vasp-6.6.1-scdm-compact-bands.patch
+!vasp-patcher.patch

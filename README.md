@@ -1062,7 +1062,6 @@ For clean vendor or recognized SCDM-only sources, use the compiler/MPI/
 Wannier90 setup of your working installation:
 
 ```bash
-sha256sum -c manifest.sha256
 VASP_WINT_SRC=/absolute/path/to/vasp-source
 bash apply_patch.sh --status "$VASP_WINT_SRC"
 bash apply_patch.sh --check "$VASP_WINT_SRC"
@@ -1083,10 +1082,9 @@ in that directory, because `--reverse` checks the source hashes for its own
 version. Recognized clean vendor or SCDM-only sources can use the current installer
 directly. The script retains source backups.
 
-Keep `apply_patch.sh` beside the unified `.patch` file when deploying.
-`SOURCE_IDENTITIES.json` records the supported source hashes, and
-`manifest.sha256` checks package integrity. Despite its historical filename,
-the patch contains all features described above. This repository distributes
+Keep `apply_patch.sh` beside `vasp-patcher.patch` when deploying. The script
+checks the hash of the patch and of every source file it changes, and refuses
+any tree it does not recognize. This repository distributes
 the third-party patch; obtain VASP sources, binaries and PAW datasets through
 the licensed VASP distribution.
 
@@ -1761,7 +1759,6 @@ WINT_GATE_D = 100.0
 补丁支持 VASP 6.6.1 和 6.6.0 的源码，相互作用计算使用 CPU NCL。使用者需持有 VASP 许可和自己的源码，并沿用已成功编译 VASP 的编译器、MPI 及 Wannier90 配置。对干净原版或可识别的仅 SCDM 源码执行：
 
 ```bash
-sha256sum -c manifest.sha256
 VASP_WINT_SRC=/absolute/path/to/vasp-source
 bash apply_patch.sh --status "$VASP_WINT_SRC"
 bash apply_patch.sh --check "$VASP_WINT_SRC"
@@ -1777,7 +1774,7 @@ bash /path/to/current-package/apply_patch.sh --reverse "$VASP_WINT_SRC"
 
 随后换用新版安装包，检查、应用并重新编译。应在覆盖旧脚本与补丁，或在原目录执行 `git pull` 之前完成回退，因为 `--reverse` 按其配套版本核对源码哈希。可识别的干净原版或仅 SCDM 源码可直接使用当前安装脚本，脚本会保留源码备份。
 
-部署时，将 `apply_patch.sh` 与统一的 `.patch` 文件放在同一目录。 `SOURCE_IDENTITIES.json` 记录支持的源码哈希，`manifest.sha256` 用于核对安装包完整性。补丁沿用历史文件名，内容包含上文全部功能。本仓库分发第三方补丁； VASP 源码、可执行文件和 PAW 数据集由使用者通过授权渠道获取。
+部署时，将 `apply_patch.sh` 与 `vasp-patcher.patch` 放在同一目录。脚本会核对补丁和每个被改源码文件的哈希，不认识的源码树一律拒绝。本仓库分发第三方补丁； VASP 源码、可执行文件和 PAW 数据集由使用者通过授权渠道获取。
 
 ## References / 参考文献
 

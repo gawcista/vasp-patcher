@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 set -u
 
-# Private development source provenance; deployment trusts exact hashes, not Git ancestry.
-# Regenerated with the unified source payload; no version-text bypass exists.
-BASE_COMMIT="71970129be8fbdd8a7fe12aba8bcaea0395f8131"
-PATCHED_HEAD="snapshot-96ea177a92e80087f9fcb5b20ed3919f1d4427abaefa65d2a2f2367b3ffe4db4"
+# vasp-patcher installer. It accepts a source tree only by the exact hashes below.
 PATCH_SHA256="d594117254f598476e7b2b56462576a12bb3b84b674baffb9b192b380c49168d"
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-PATCH_FILE="$SCRIPT_DIR/vasp-6.6.1-scdm-compact-bands.patch"
+PATCH_FILE="$SCRIPT_DIR/vasp-patcher.patch"
 
 PATHS=(
   "src/mlwf.F"
@@ -135,7 +132,7 @@ tree_state() {
 print_status() {
   local index state
   tree_state
-  echo "VASP unified compact-SCDM + Wannier interaction source package"
+  echo "vasp-patcher: compact SCDM + Wannier interaction source patch"
   echo "  profile: $PROFILE"
   echo "  root: $ROOT"
   for index in "${!PATHS[@]}"; do
@@ -160,23 +157,23 @@ is_target_git_root() {
 prepare_patch() {
   local omit=$1 expected
   expected=$(printf '%s\n' "${PATHS[@]}")
-  SELECTED_PATCH=$(mktemp "${TMPDIR:-/tmp}/vasp-unified-patch.XXXXXX") || die "cannot create temporary patch"
+  SELECTED_PATCH=$(mktemp "${TMPDIR:-/tmp}/vasp-patcher.XXXXXX") || die "cannot create temporary patch"
   # Keep complete diff blocks; validate the exact path set before using any of it.
   awk -v paths="$expected" -v omit="$omit" '
     BEGIN { n=split(paths,p,"\n"); for(i=1;i<=n;i++) allowed[p[i]]=1; emit=0; bad=0 }
     /^diff --git / {
       path=substr($3,3)
       if(NF!=4 || $3!="a/"path || $4!="b/"path || !allowed[path] || seen[path]++) {
-        print "Invalid or duplicate unified-patch path" > "/dev/stderr"; bad=1; exit 2
+        print "Invalid or duplicate patch path" > "/dev/stderr"; bad=1; exit 2
       }
       emit=(path!=omit)
     }
     { if(emit) print }
     END {
-      for(i=1;i<=n;i++) if(!seen[p[i]]) { print "Missing unified-patch path: "p[i] > "/dev/stderr"; bad=1 }
+      for(i=1;i<=n;i++) if(!seen[p[i]]) { print "Missing patch path: "p[i] > "/dev/stderr"; bad=1 }
       if(bad) exit 2
     }
-  ' "$PATCH_FILE" > "$SELECTED_PATCH" || die "invalid unified payload"
+  ' "$PATCH_FILE" > "$SELECTED_PATCH" || die "invalid patch payload"
 }
 
 run_patch() {
@@ -202,7 +199,7 @@ require_known() {
 make_backup() {
   local label=$1 path destination stamp
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  BACKUP_DIR="$ROOT/.scdm-compact-bands-backups/${label}-${stamp}-$$"
+  BACKUP_DIR="$ROOT/.vasp-patcher-backups/${label}-${stamp}-$$"
   mkdir -p "$BACKUP_DIR/files" || die "cannot create backup directory"
   : > "$BACKUP_DIR/missing.list"
   for path in "${PATHS[@]}"; do
@@ -273,9 +270,9 @@ else
   if [ "$TREE_STATE" = "scdm-only" ]; then prepare_patch "src/mlwf.F"; else prepare_patch ""; fi
   if [ "$MODE" = "--check" ]; then
     run_patch forward yes || die "patch dry-run failed"
-    echo "Preimage hashes and unified patch dry-run verified for VASP $PROFILE ($TREE_STATE)."
+    echo "Preimage hashes and patch dry-run verified for VASP $PROFILE ($TREE_STATE)."
   else
     change_source forward
-    echo "Rebuild VASP using the site's normal private build procedure."
+    echo "Rebuild VASP with your usual build procedure."
   fi
 fi
