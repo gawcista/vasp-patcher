@@ -1101,8 +1101,8 @@ and wings, `WFULL0001.tmp` and the printed macroscopic dielectric tensor are
 unchanged, and the in-plane polarizability follows from
 $`\alpha_\parallel=c(\epsilon_\parallel-1)/4\pi`$, as for a uniform-field
 calculation. Each momentum is solved independently, so this combination is
-consistent for `ALGO=CHI`. GW and RPA total energies integrate $`W`$ over
-$`\mathbf q`$ and are not supported.
+consistent for `ALGO=CHI`, to which the tag is restricted: GW and RPA total
+energies integrate $`W`$ over $`\mathbf q`$.
 
 | Requirement | Reason |
 |---|---|
@@ -1127,16 +1127,18 @@ and OUTCAR reports `CHI_TRUNCATION = SLAB: slab-truncated Coulomb kernel for
 q/=0, z_c = ... A`. Without the tag, or with `CHI_TRUNCATION = NONE`, VASP
 behaves as before.
 
-Validation on an SnS monolayer (PBE, 6×6×1 k mesh, `ENCUTGW = 100`) with
-`vasp_std` and `vasp_ncl`: without the tag, every `WFULLxxxx.tmp` is
-byte-identical to the unpatched build, and so are the VRijkl/VIJKL files of the
-Wannier-interaction models. With `SLAB`, `WFULL0001.tmp` (q = 0) is unchanged,
-and at every q ≠ 0 the written W agrees to better than 3×10⁻⁷ with W rebuilt
-from the untruncated run by recovering χ⁰ and solving the Dyson equation with
-the slab kernel; a cutoff 1 % away from c/2 already gives 7×10⁻⁴. For
-c = 16, 20 and 26 Å, with the number of empty bands scaled with c, the screened
-interaction of a Gaussian layer density at the smallest in-plane momentum
-varies by 1.4–1.6 % without the truncation and by 0.1 % with it.
+The implementation was validated on an SnS monolayer (PBE, 6×6×1 k mesh,
+`ENCUTGW = 100`) with `vasp_std` and `vasp_ncl`. With `SLAB`, the written W at
+every q ≠ 0 equals, to machine precision (10⁻¹⁵), the W rebuilt from an
+untruncated run by recovering χ⁰ and solving the Dyson equation with the slab
+kernel. A cutoff 1 % away from c/2 changes it by 7×10⁻⁴, so the comparison
+also fixes the cutoff length. `WFULL0001.tmp` (q = 0) is unchanged, and the
+result does not depend on `KPAR`. For c = 16, 20 and 26 Å, with the number of
+empty bands scaled with c, the screened interaction of a Gaussian layer density
+at the smallest in-plane momentum varies by 1.4–1.6 % without the truncation
+and by 0.1 % with it. Without the tag, every `WFULLxxxx.tmp` and the
+VRijkl/VIJKL files of the Wannier-interaction models are byte-identical to
+those of a build that lacks this extension.
 
 <a id="en-install"></a>
 
@@ -1862,7 +1864,7 @@ v_{\mathrm{slab}}(\mathbf q+\mathbf G)
 \epsilon=1-v_{\mathrm{slab}}\chi^0,\qquad W=\epsilon^{-1}v_{\mathrm{slab}},
 ```
 
-因此每个 $`\mathbf q\neq0`$ 的 `WFULLxxxx.tmp` 都是孤立层的屏蔽相互作用。$`\mathbf q=0`$ 保留原生核：head 与 wings、`WFULL0001.tmp` 以及 OUTCAR 中的宏观介电张量都不变，面内极化率仍按均匀场计算的关系 $`\alpha_\parallel=c(\epsilon_\parallel-1)/4\pi`$ 得到。各个动量独立求解，所以这种组合对 `ALGO=CHI` 是自洽的。GW 与 RPA 总能要对 $`\mathbf q`$ 积分 $`W`$，不支持此选项。
+因此每个 $`\mathbf q\neq0`$ 的 `WFULLxxxx.tmp` 都是孤立层的屏蔽相互作用。$`\mathbf q=0`$ 保留原生核：head 与 wings、`WFULL0001.tmp` 以及 OUTCAR 中的宏观介电张量都不变，面内极化率仍按均匀场计算的关系 $`\alpha_\parallel=c(\epsilon_\parallel-1)/4\pi`$ 得到。各个动量独立求解，所以这种组合对 `ALGO=CHI` 是自洽的。此标签只用于 `ALGO=CHI`：GW 与 RPA 总能要对 $`\mathbf q`$ 积分 $`W`$。
 
 | 条件 | 原因 |
 |---|---|
@@ -1883,7 +1885,7 @@ CHI_TRUNCATION = SLAB
 
 OUTCAR 中会出现 `CHI_TRUNCATION = SLAB: slab-truncated Coulomb kernel for q/=0, z_c = ... A`。不设此标签或设 `CHI_TRUNCATION = NONE` 时，VASP 的行为与原来相同。
 
-在 SnS 单层上（PBE，6×6×1 k 网格，`ENCUTGW = 100`）用 `vasp_std` 和 `vasp_ncl` 做了验证。不设标签时，所有 `WFULLxxxx.tmp` 与未打补丁的版本逐字节相同，Wannier 相互作用各模型的 VRijkl/VIJKL 也逐字节相同。设 `SLAB` 时，`WFULL0001.tmp`（q = 0）不变；在每个 q ≠ 0 处，输出的 W 与“由未截断计算反推 χ⁰、再用 slab 核解 Dyson 方程”重建的 W 相差小于 3×10⁻⁷，而截断长度偏离 c/2 仅 1% 时偏差即达 7×10⁻⁴。c = 16、20、26 Å 且空带数随 c 等比例增加时，最小面内动量处高斯层密度的屏蔽相互作用在未截断时相差 1.4–1.6%，截断后相差 0.1%。
+实现在 SnS 单层上（PBE，6×6×1 k 网格，`ENCUTGW = 100`）用 `vasp_std` 和 `vasp_ncl` 做了验证。设 `SLAB` 时，每个 q ≠ 0 处输出的 W，与“由未截断计算反推 χ⁰、再用 slab 核解 Dyson 方程”重建的 W 一致到机器精度（10⁻¹⁵）。截断长度偏离 c/2 仅 1% 时，两者即相差 7×10⁻⁴，所以这项比较同时确定了截断长度。`WFULL0001.tmp`（q = 0）不变，结果也不依赖 `KPAR`。c = 16、20、26 Å 且空带数随 c 等比例增加时，最小面内动量处高斯层密度的屏蔽相互作用在未截断时相差 1.4–1.6%，截断后相差 0.1%。不设标签时，所有 `WFULLxxxx.tmp` 以及 Wannier 相互作用各模型的 VRijkl/VIJKL，都与不含此扩展的版本逐字节相同。
 
 <a id="zh-install"></a>
 
