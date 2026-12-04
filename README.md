@@ -9,6 +9,7 @@
 | Physical interaction models / 物理相互作用模型 | [Electrostatic environments](#en-kernels) | [静电环境](#zh-kernels) |
 | PAW projection and Wannier workflow / PAW 投影与 Wannier 工作流 | [Projection and use](#en-use) | [投影与使用](#zh-use) |
 | Physical and numerical convergence / 物理与数值收敛 | [Convergence](#en-convergence) | [收敛](#zh-convergence) |
+| Isolated-slab response / 孤立层响应 | [`CHI_TRUNCATION`](#en-chi) | [`CHI_TRUNCATION`](#zh-chi) |
 | Apply / reverse / update | [Installation](#en-install) | [安装升级](#zh-install) |
 
 ## English
@@ -40,7 +41,7 @@ interaction regime. General transition-density matrix elements also describe
 exchange and orbital-changing processes. VASP's index and file conventions
 are given in the [VRijkl documentation](https://vasp.at/wiki/VRijkl).
 
-The patch provides three tools for constructing these models:
+The patch provides four tools for constructing these models:
 
 1. **Band-compact SCDM:** make the initial Wannier projection affordable in a
    large-band calculation.
@@ -48,6 +49,9 @@ The patch provides three tools for constructing these models:
    matched to the finite k mesh, using a full-cell or layer-resolved operator.
 3. **Physical interaction models:** project vacuum Coulomb, homogeneous
    screening, polarizable-sheet and metallic-gate interactions in that basis.
+4. **Isolated-slab response (`CHI_TRUNCATION`):** compute the static RPA
+   screening of a single slab with `ALGO=CHI`, the reference from which the
+   polarizable-sheet length is calibrated.
 
 The Wannier basis fixes the orbital charge distributions. The kernel specifies
 their physical interaction, and the finite integration domain determines its
@@ -1052,6 +1056,88 @@ a particular material. A positive pointwise kernel acting on nonnegative
 exact orbital densities gives positive density-direct terms. General
 transition-density matrix elements need not be positive.
 
+<a id="en-chi"></a>
+
+### 7. Isolated-slab response functions: `CHI_TRUNCATION`
+
+The polarizable-sheet models of Section 4 require a screening length for the
+material. One way to determine it is to compute the static RPA screening of an
+untwisted reference slab and fit the sheet model to it
+[Qiu, da Jornada and Louie](https://doi.org/10.1103/PhysRevB.93.235435). In a
+supercell, `ALGO=CHI` builds the dielectric matrix from the periodic Coulomb
+kernel $`4\pi C/|\mathbf q+\mathbf G|^2`$. The replicas of the slab along the
+normal then polarize one another, and at small in-plane momentum the screened
+interaction approaches that of the stacked superlattice instead of the bare
+interaction of a single layer. `KERNEL_TRUNCATION` in VASP 6.5 and later acts on
+the ground-state Hartree and ionic potentials; the kernel of the response
+functions is constructed separately and stays periodic.
+
+`CHI_TRUNCATION = SLAB` replaces this kernel at every $`\mathbf q\neq0`$ by the
+slab-truncated Coulomb interaction of
+[Ismail-Beigi](https://doi.org/10.1103/PhysRevB.73.233103), with the cutoff at
+half the cell height $`c`$:
+
+```math
+v_{\mathrm{slab}}(\mathbf q+\mathbf G)
+=\frac{4\pi C}{|\mathbf q+\mathbf G|^2}
+\left[1-e^{-|\mathbf q_\parallel+\mathbf G_\parallel|c/2}\cos\!\left(\frac{G_zc}{2}\right)\right].
+```
+
+Two charges interact through $`C/|\mathbf r-\mathbf r'|`$ when their normal
+separation is below $`c/2`$ and not at all beyond it, while the in-plane long
+range is kept in full. The value is evaluated by VASP's own
+`slab_truncated_kernel`, the routine behind `KERNEL_TRUNCATION/LSIMPLE2D`. The
+response matrices live on the grid of the original cell, so the cutoff is set to
+$`c/2`$ without vacuum padding. The truncated kernel enters both the Dyson
+equation and the output,
+
+```math
+\epsilon=1-v_{\mathrm{slab}}\chi^0,\qquad W=\epsilon^{-1}v_{\mathrm{slab}},
+```
+
+so `WFULLxxxx.tmp` holds the screened interaction of an isolated slab for every
+$`\mathbf q\neq0`$. The point $`\mathbf q=0`$ keeps the native kernel: its head
+and wings, `WFULL0001.tmp` and the printed macroscopic dielectric tensor are
+unchanged, and the in-plane polarizability follows from
+$`\alpha_\parallel=c(\epsilon_\parallel-1)/4\pi`$, as for a uniform-field
+calculation. Each momentum is solved independently, so this combination is
+consistent for `ALGO=CHI`. GW and RPA total energies integrate $`W`$ over
+$`\mathbf q`$ and are not supported.
+
+| Requirement | Reason |
+|---|---|
+| `ALGO = CHI` | other response algorithms integrate over $`\mathbf q`$ |
+| `vasp_std` or `vasp_ncl` | the Gamma-only build has no $`\mathbf q\neq0`$ |
+| no `HFRCUT`, no `LRSCOR` | these change the same kernel |
+| third lattice vector along $`z`$, first two in the $`xy`$ plane | $`G_z=2\pi n/c`$ for every $`\mathbf G`$ |
+| one k point along $`\mathbf b_3`$ | $`\mathbf q`$ stays in the plane |
+| charge density, with its tails, thinner than $`c/2`$ | no pair inside the slab is cut |
+
+The last condition is checked by repeating the calculation with a larger vacuum:
+with the truncation, the response at a fixed in-plane momentum no longer depends
+on $`c`$. The third step of the usual chain then reads
+
+```text
+ALGO = CHI ; LSPECTRAL = .FALSE. ; NOMEGA = 1 ; NOMEGA_DUMP = 0
+NBANDS = ... ; ENCUTGW = ...
+CHI_TRUNCATION = SLAB
+```
+
+and OUTCAR reports `CHI_TRUNCATION = SLAB: slab-truncated Coulomb kernel for
+q/=0, z_c = ... A`. Without the tag, or with `CHI_TRUNCATION = NONE`, VASP
+behaves as before.
+
+Validation on an SnS monolayer (PBE, 6×6×1 k mesh, `ENCUTGW = 100`) with
+`vasp_std` and `vasp_ncl`: without the tag, every `WFULLxxxx.tmp` is
+byte-identical to the unpatched build, and so are the VRijkl/VIJKL files of the
+Wannier-interaction models. With `SLAB`, `WFULL0001.tmp` (q = 0) is unchanged,
+and at every q ≠ 0 the written W agrees to better than 3×10⁻⁷ with W rebuilt
+from the untruncated run by recovering χ⁰ and solving the Dyson equation with
+the slab kernel; a cutoff 1 % away from c/2 already gives 7×10⁻⁴. For
+c = 16, 20 and 26 Å, with the number of empty bands scaled with c, the screened
+interaction of a Gaussian layer density at the smallest in-plane momentum
+varies by 1.4–1.6 % without the truncation and by 0.1 % with it.
+
 <a id="en-install"></a>
 
 ### Installation and updating the patch
@@ -1105,11 +1191,12 @@ D_{mn}(\mathbf R)=\mathcal B_K[|w_{m0}|^2,|w_{n\mathbf R}|^2].
 
 轨道的大小与内部结构决定 onsite 排斥，off-center 矩阵元则描述轨道间相互作用的空间衰减。将这些能量尺度与带宽比较，可以判断模型所处的相互作用区间。一般的跃迁密度矩阵元还描述交换和轨道变化过程。VASP 的指标及文件约定见 [VRijkl 说明](https://vasp.at/wiki/VRijkl)。
 
-本补丁为模型构造提供三项功能：
+本补丁为模型构造提供四项功能：
 
 1. **Band-compact SCDM：** 降低大能带计算中初始 Wannier 投影的内存需求。
 2. **Wigner–Seitz 库仑截断：** 采用与有限 k 网格匹配的积分区域，提供完整超胞和保留层状高度信息的两种表示。
 3. **物理相互作用模型：** 在同一轨道基底中投影真空库仑作用、均匀屏蔽、极化片和金属栅极所对应的相互作用。
+4. **孤立层响应（`CHI_TRUNCATION`）：** 用 `ALGO=CHI` 计算单层的静态 RPA 屏蔽，作为标定极化片长度的参照。
 
 Wannier 基底确定轨道电荷分布，物理核定义电荷之间的相互作用，有限积分区域规定它在 k 网格上的表示。固定 WAVECAR 和最终 WANPROJ 后，便可在同一组轨道中比较不同相互作用；这组轨道可以来自 PBE 或 PBE/SOC 计算。
 
@@ -1752,6 +1839,52 @@ WINT_GATE_D = 100.0
 
 具体材料的精度由上述收敛检查确定。逐点为正的核作用于非负精确轨道密度时，得到正的密度直接项；一般跃迁密度矩阵元不要求为正。
 
+<a id="zh-chi"></a>
+
+### 7. 孤立层的响应函数：`CHI_TRUNCATION`
+
+第 4 节的极化片模型需要材料的屏蔽长度。一种确定方法是计算未扭转参考层的静态 RPA 屏蔽，再用片模型拟合
+[Qiu、da Jornada 和 Louie](https://doi.org/10.1103/PhysRevB.93.235435)。超胞中的 `ALGO=CHI` 用周期库仑核
+$`4\pi C/|\mathbf q+\mathbf G|^2`$ 构造介电矩阵，法向上的周期复本彼此极化。面内动量较小时，屏蔽相互作用趋向堆叠超晶格的值，而不是单层的裸相互作用。VASP 6.5 起的 `KERNEL_TRUNCATION` 作用于基态的 Hartree 势和离子势；响应函数的核另行构造，仍是周期的。
+
+`CHI_TRUNCATION = SLAB` 在所有 $`\mathbf q\neq0`$ 处把这个核换成
+[Ismail-Beigi](https://doi.org/10.1103/PhysRevB.73.233103) 的 slab 截断库仑作用，截断取在胞高 $`c`$ 的一半：
+
+```math
+v_{\mathrm{slab}}(\mathbf q+\mathbf G)
+=\frac{4\pi C}{|\mathbf q+\mathbf G|^2}
+\left[1-e^{-|\mathbf q_\parallel+\mathbf G_\parallel|c/2}\cos\!\left(\frac{G_zc}{2}\right)\right].
+```
+
+两个电荷的法向距离小于 $`c/2`$ 时按 $`C/|\mathbf r-\mathbf r'|`$ 相互作用，超过则为零，面内长程部分完整保留。数值由 VASP 自带的 `slab_truncated_kernel` 计算，也就是 `KERNEL_TRUNCATION/LSIMPLE2D` 所用的例程。响应矩阵定义在原胞的网格上，因此截断取 $`c/2`$，不补真空。截断核同时进入 Dyson 方程和输出：
+
+```math
+\epsilon=1-v_{\mathrm{slab}}\chi^0,\qquad W=\epsilon^{-1}v_{\mathrm{slab}},
+```
+
+因此每个 $`\mathbf q\neq0`$ 的 `WFULLxxxx.tmp` 都是孤立层的屏蔽相互作用。$`\mathbf q=0`$ 保留原生核：head 与 wings、`WFULL0001.tmp` 以及 OUTCAR 中的宏观介电张量都不变，面内极化率仍按均匀场计算的关系 $`\alpha_\parallel=c(\epsilon_\parallel-1)/4\pi`$ 得到。各个动量独立求解，所以这种组合对 `ALGO=CHI` 是自洽的。GW 与 RPA 总能要对 $`\mathbf q`$ 积分 $`W`$，不支持此选项。
+
+| 条件 | 原因 |
+|---|---|
+| `ALGO = CHI` | 其他响应算法要对 $`\mathbf q`$ 积分 |
+| `vasp_std` 或 `vasp_ncl` | Gamma-only 版本没有 $`\mathbf q\neq0`$ |
+| 不设 `HFRCUT`、`LRSCOR` | 二者修改同一个核 |
+| 第三晶格矢量沿 $`z`$，前两个在 $`xy`$ 平面内 | 保证每个 $`\mathbf G`$ 都有 $`G_z=2\pi n/c`$ |
+| 沿 $`\mathbf b_3`$ 只有一个 k 点 | $`\mathbf q`$ 保持在面内 |
+| 电荷密度连同尾部的厚度小于 $`c/2`$ | 层内任何一对电荷都不被截断 |
+
+最后一项可用更大的真空重算检验：截断后，固定面内动量处的响应不再依赖 $`c`$。常规流程的第三步写作
+
+```text
+ALGO = CHI ; LSPECTRAL = .FALSE. ; NOMEGA = 1 ; NOMEGA_DUMP = 0
+NBANDS = ... ; ENCUTGW = ...
+CHI_TRUNCATION = SLAB
+```
+
+OUTCAR 中会出现 `CHI_TRUNCATION = SLAB: slab-truncated Coulomb kernel for q/=0, z_c = ... A`。不设此标签或设 `CHI_TRUNCATION = NONE` 时，VASP 的行为与原来相同。
+
+在 SnS 单层上（PBE，6×6×1 k 网格，`ENCUTGW = 100`）用 `vasp_std` 和 `vasp_ncl` 做了验证。不设标签时，所有 `WFULLxxxx.tmp` 与未打补丁的版本逐字节相同，Wannier 相互作用各模型的 VRijkl/VIJKL 也逐字节相同。设 `SLAB` 时，`WFULL0001.tmp`（q = 0）不变；在每个 q ≠ 0 处，输出的 W 与“由未截断计算反推 χ⁰、再用 slab 核解 Dyson 方程”重建的 W 相差小于 3×10⁻⁷，而截断长度偏离 c/2 仅 1% 时偏差即达 7×10⁻⁴。c = 16、20、26 Å 且空带数随 c 等比例增加时，最小面内动量处高斯层密度的屏蔽相互作用在未截断时相差 1.4–1.6%，截断后相差 0.1%。
+
 <a id="zh-install"></a>
 
 ### 安装与升级
@@ -1793,5 +1926,6 @@ bash /path/to/current-package/apply_patch.sh --reverse "$VASP_WINT_SRC"
 13. G. Kresse and D. Joubert, “From ultrasoft pseudopotentials to the projector augmented-wave method,” *Phys. Rev. B* **59**, 1758 (1999). [DOI](https://doi.org/10.1103/PhysRevB.59.1758).
 
 14. F. Aryasetiawan, M. Imada, A. Georges, G. Kotliar, S. Biermann and A. I. Lichtenstein, “Frequency-dependent local interactions and low-energy effective models from electronic structure calculations,” *Phys. Rev. B* **70**, 195104 (2004). [DOI](https://doi.org/10.1103/PhysRevB.70.195104), [arXiv](https://arxiv.org/abs/cond-mat/0401620).
+15. D. Y. Qiu, F. H. da Jornada and S. G. Louie, “Screening and many-body effects in two-dimensional crystals: Monolayer MoS₂,” *Phys. Rev. B* **93**, 235435 (2016). [DOI](https://doi.org/10.1103/PhysRevB.93.235435).
 
 Native treatment and output definitions: [VASP HFRCUT](https://vasp.at/wiki/HFRCUT), [Coulomb singularity](https://vasp.at/wiki/Coulomb_singularity), [VRijkl](https://vasp.at/wiki/VRijkl).

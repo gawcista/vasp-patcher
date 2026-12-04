@@ -4695,3 +4695,137 @@ new file mode 100644
 +    ENDDO
 +  END SUBROUTINE
 +END MODULE wint_layered
+diff --git a/src/chi_glb.F b/src/chi_glb.F
+--- a/src/chi_glb.F
++++ b/src/chi_glb.F
+@@ -287,6 +287,10 @@
+   REAL(q),SAVE :: ENCUTGWSOFT_OLD ! not used except to check for compatibility 
+   REAL(q),SAVE :: ENCUTGWSOFT
+ !
++!> vasp-patcher: slab-truncated Coulomb kernel in ALGO=CHI for q/=0 (CHI_TRUNCATION=SLAB)
++!
++  LOGICAL,SAVE :: LCHI_SLAB=.FALSE.
++!
+ !> TELESCOPE k-point sampling
+ ! 
+   INTEGER,SAVE :: TELESCOPE
+@@ -1462,7 +1466,7 @@
+     USE base
+     USE reader_tags
+     USE chi_glb
+-    USE string, ONLY: str
++    USE string, ONLY: str, uppercase
+     USE tutor, ONLY: vtutor, isError, isAlert, NOMEGA_DUMPtooLarge, LSPECTRALGWset,&
+        ImagGridParForLTMP2, SinglesNaturalo, LuttingerWardNaturalo, newArgument
+     USE mkpoints_struct_def, ONLY: LSHIFT_KPOINTS
+@@ -1476,6 +1480,7 @@
+     REAL(q) RDUM
+     COMPLEX(q) CDUM
+     LOGICAL LOPEN, LDUM
++    LOGICAL :: LALGO_CHI
+     CHARACTER (1) :: CHARAC
+     CHARACTER (40) :: TEXT
+ 
+@@ -1509,6 +1514,7 @@
+     TEXT="--"
+     CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'ALGO', TEXT, 40, IERR, WRITEXMLINCAR)
+     CALL SET_GW_FROM_ALGO( TEXT, IU0, IU6, INFO, IO )
++    LALGO_CHI=(UPPERCASE(TRIM(ADJUSTL(TEXT)))=='CHI')
+ 
+     ! compute two-centre Coulomb integrals 
+     CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'LTWO_CENTRE', L2E4W_ALL, IERR, WRITEXMLINCAR )
+@@ -2146,5 +2152,23 @@
+     MSDGW_LWAVE =.FALSE.
+     CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'MSDGW_LWAVE', MSDGW_LWAVE, IERR, WRITEXMLINCAR)
+ 
++    ! vasp-patcher: isolated-slab Coulomb kernel for ALGO=CHI response functions
++    LCHI_SLAB=.FALSE.
++    IF (ALLOCATED(incar_f%error)) THEN
++       IF (INDEX(UPPERCASE(incar_f%error),'TAG CHI_TRUNCATION IS NOT ASSIGNED.')>0) &
++          CALL vtutor%error('CHI_TRUNCATION requires one name: NONE or SLAB')
++    ENDIF
++    TEXT='NONE'
++    CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'CHI_TRUNCATION', TEXT, 40, IERR, WRITEXMLINCAR)
++    IF (IERR/=0 .AND. IERR/=not_found_error) CALL vtutor%error('Invalid CHI_TRUNCATION input')
++    SELECT CASE (UPPERCASE(TRIM(ADJUSTL(TEXT))))
++    CASE ('NONE')
++    CASE ('SLAB')
++       IF (.NOT. LALGO_CHI) CALL vtutor%error('CHI_TRUNCATION=SLAB is supported only for ALGO=CHI')
++       LCHI_SLAB=.TRUE.
++    CASE DEFAULT
++       CALL vtutor%error('CHI_TRUNCATION requires one name: NONE or SLAB')
++    END SELECT
++
+     CALL CLOSE_INCAR_IF_FOUND(IU5)
+   END SUBROUTINE RESPONSE_READER
+diff --git a/src/chi.F b/src/chi.F
+--- a/src/chi.F
++++ b/src/chi.F
+@@ -997,6 +997,11 @@
+     ELSE
+        CALL XI_DATAKE( WGW, LATT_CUR)
+     ENDIF
++    IF (LCHI_SLAB) THEN
++       CALL XI_DATAKE_SLAB( WGW, LATT_CUR)
++       IF (IO%IU6>=0) WRITE(IO%IU6,'(A,F12.6,A)') &
++          ' CHI_TRUNCATION = SLAB: slab-truncated Coulomb kernel for q/=0, z_c =',LATT_CUR%ANORM(3)/2,' A'
++    ENDIF
+ 
+     ! determined the q-points that are used for the response function
+     CALL SETUP_IRZ_MAP(S2E, WGW, IO%IU0, IO%IU6)
+@@ -3609,6 +3614,55 @@
+ 
+   END SUBROUTINE XI_DATAKE
+ 
++!**********************************************************************
++!
++! vasp-patcher, CHI_TRUNCATION=SLAB: multiply the Coulomb kernel at every
++! q/=0 by the Ismail-Beigi slab factor with z_c=c/2, evaluated by the
++! KERNEL_TRUNCATION/LSIMPLE2D routine; q=0 keeps the native kernel
++!
++!**********************************************************************
++
++  SUBROUTINE XI_DATAKE_SLAB( WGW, LATT_CUR)
++    USE fock
++    USE constant
++    USE coulomb_cutoff, ONLY: periodic_kernel, slab_truncated_kernel
++    USE pot_struct_def, ONLY: kernel_truncation
++    USE tutor, ONLY: vtutor
++    TYPE (wavedes) WGW
++    TYPE (latt) LATT_CUR
++  ! local
++    TYPE (wavedes1) :: WGWQ
++    TYPE (kernel_truncation) :: SLAB
++    INTEGER :: NQ, NI
++    REAL(q) :: DK(3), G(3), VBARE, VSLAB
++
++    IF (WGW%LGAMMA) CALL vtutor%error('CHI_TRUNCATION=SLAB requires vasp_std or vasp_ncl')
++    IF (HFRCUT/=0 .OR. LRSCOR) CALL vtutor%error('CHI_TRUNCATION=SLAB cannot be combined with HFRCUT or LRSCOR')
++    IF (ABS(LATT_CUR%A(3,1))>1E-6_q*LATT_CUR%ANORM(1) .OR. ABS(LATT_CUR%A(3,2))>1E-6_q*LATT_CUR%ANORM(2) .OR. &
++        ABS(LATT_CUR%A(1,3))+ABS(LATT_CUR%A(2,3))>1E-6_q*LATT_CUR%ANORM(3)) &
++       CALL vtutor%error('CHI_TRUNCATION=SLAB requires the third lattice vector along z and the first two in the xy plane')
++    IF (ANY(ABS(WGW%VKPT(3,1:WGW%NKPTS))>1E-8_q)) &
++       CALL vtutor%error('CHI_TRUNCATION=SLAB requires a single k point along the third reciprocal lattice vector')
++
++    SLAB%surface_normal_direction=3
++    SLAB%truncation_length=LATT_CUR%ANORM(3)/2
++    SLAB%use_simplified_2d_kernel=.TRUE.
++
++    DO NQ=1,WGW%NKPTS
++       CALL SETWDES(WGW, WGWQ, NQ)
++       DK=MATMUL(LATT_CUR%B, WGW%VKPT(:,NQ))
++       IF (SUM(DK**2)<G2ZERO) CYCLE
++       DO NI=1,WGWQ%NGVECTOR
++          G=TPI*(DK+MATMUL(LATT_CUR%B, REAL((/WGWQ%IGX(NI), WGWQ%IGY(NI), WGWQ%IGZ(NI)/), q)))
++          CALL periodic_kernel(G, VBARE, .FALSE.)
++          CALL slab_truncated_kernel(SLAB, G, VSLAB, .FALSE.)
++          WGW%DATAKE(NI, 1, NQ)=WGW%DATAKE(NI, 1, NQ)*(VSLAB/VBARE)
++          WGW%DATAKE(NI, 2, NQ)=WGW%DATAKE(NI, 2, NQ)*(VSLAB/VBARE)
++       ENDDO
++    ENDDO
++
++  END SUBROUTINE XI_DATAKE_SLAB
++
+ !********************** CONSERVING_KERNEL ****************************
+ !
+ ! this small subroutine constructs a "conserving" kernel

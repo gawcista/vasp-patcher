@@ -2,7 +2,7 @@
 set -u
 
 # vasp-patcher installer. It accepts a source tree only by the exact hashes below.
-PATCH_SHA256="d594117254f598476e7b2b56462576a12bb3b84b674baffb9b192b380c49168d"
+PATCH_SHA256="d9413098b4a4b7741032d91c38077d2280e195fba65267166eff931600d956c5"
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 PATCH_FILE="$SCRIPT_DIR/vasp-patcher.patch"
 
@@ -15,6 +15,8 @@ PATHS=(
   "src/ws_coulomb.F"
   "src/wint_paw.F"
   "src/wint_layered.F"
+  "src/chi_glb.F"
+  "src/chi.F"
 )
 PRE_HASHES_661=(
   "7de0801b8cb93bb8813b9a8753e07f890308d317abf6851ac90060b3a2cf8e42"
@@ -25,6 +27,8 @@ PRE_HASHES_661=(
   "MISSING"
   "MISSING"
   "MISSING"
+  "b06351fed69bcf537230887d1b59e7abe85d98568577022ec50b66a72be9ad45"
+  "19c3c1a907a8694dbc15168694c993cda9b43a1ddd964983c88803a7b91eefef"
 )
 POST_HASHES_661=(
   "48a6d8351f3987d286221c88f268c925f8d5ed10ecbfaa855d1f3905a9df59ca"
@@ -35,6 +39,8 @@ POST_HASHES_661=(
   "25e9d83a247e4b728ba7e9a496db7008c7e6710d268436aca0768a76b454f536"
   "7b527fd19c4d6fc2d5729b8303c15fc2c85f7b10635da86e5e587223e75067f9"
   "0a49e6125e70564a1df50fa81edeec2d8a593d87dad3bbe23912fb245bbeba16"
+  "0d3d690729c71d3b5b5b4cca61548384f45d2728ad6dc1672d7a1caa58ac3d79"
+  "9b30a49f0bd2e82905e3c8b8eac418bc2d26b5f36d82aaf6bf5a5b1e53596324"
 )
 PRE_HASHES_660=(
   "7de0801b8cb93bb8813b9a8753e07f890308d317abf6851ac90060b3a2cf8e42"
@@ -45,6 +51,8 @@ PRE_HASHES_660=(
   "MISSING"
   "MISSING"
   "MISSING"
+  "b06351fed69bcf537230887d1b59e7abe85d98568577022ec50b66a72be9ad45"
+  "19c3c1a907a8694dbc15168694c993cda9b43a1ddd964983c88803a7b91eefef"
 )
 POST_HASHES_660=(
   "48a6d8351f3987d286221c88f268c925f8d5ed10ecbfaa855d1f3905a9df59ca"
@@ -55,6 +63,8 @@ POST_HASHES_660=(
   "25e9d83a247e4b728ba7e9a496db7008c7e6710d268436aca0768a76b454f536"
   "7b527fd19c4d6fc2d5729b8303c15fc2c85f7b10635da86e5e587223e75067f9"
   "0a49e6125e70564a1df50fa81edeec2d8a593d87dad3bbe23912fb245bbeba16"
+  "0d3d690729c71d3b5b5b4cca61548384f45d2728ad6dc1672d7a1caa58ac3d79"
+  "9b30a49f0bd2e82905e3c8b8eac418bc2d26b5f36d82aaf6bf5a5b1e53596324"
 )
 
 usage() {
@@ -132,7 +142,7 @@ tree_state() {
 print_status() {
   local index state
   tree_state
-  echo "vasp-patcher: compact SCDM + Wannier interaction source patch"
+  echo "vasp-patcher: compact SCDM, Wannier interaction and CHI slab-truncation source patch"
   echo "  profile: $PROFILE"
   echo "  root: $ROOT"
   for index in "${!PATHS[@]}"; do
@@ -144,7 +154,7 @@ print_status() {
     printf "  %-8s %s\n" "$state" "${PATHS[$index]}"
   done
   echo "status: $TREE_STATE"
-  if [ "$TREE_STATE" = "applied" ]; then echo "configuration: combined SCDM+WS+WINT"; fi
+  if [ "$TREE_STATE" = "applied" ]; then echo "configuration: combined SCDM+WS+WINT+CHI"; fi
 }
 
 is_target_git_root() {
@@ -262,7 +272,7 @@ if [ "$MODE" = "--apply" ] && [ "$TREE_STATE" = "applied" ]; then
   echo "Patch is already applied; no files were changed."; exit 0
 fi
 if [ "$MODE" = "--reverse" ]; then
-  [ "$TREE_STATE" = "applied" ] || die "reverse requires the complete combined SCDM+WS+WINT state"
+  [ "$TREE_STATE" = "applied" ] || die "reverse requires the complete combined SCDM+WS+WINT+CHI state"
   prepare_patch ""
   change_source reverse
 else
