@@ -10,6 +10,7 @@
 | PAW projection and Wannier workflow / PAW 投影与 Wannier 工作流 | [Projection and use](#en-use) | [投影与使用](#zh-use) |
 | Physical and numerical convergence / 物理与数值收敛 | [Convergence](#en-convergence) | [收敛](#zh-convergence) |
 | Isolated-slab response / 孤立层响应 | [`CHI_TRUNCATION`](#en-chi) | [`CHI_TRUNCATION`](#zh-chi) |
+| Pair densities across two cells / 跨胞对密度 | [`WINT_PAIR_OFFSETS`](#en-pairs) | [`WINT_PAIR_OFFSETS`](#zh-pairs) |
 | Apply / reverse / update | [Installation](#en-install) | [安装升级](#zh-install) |
 
 ## English
@@ -1147,6 +1148,80 @@ and by 0.1 % with it. Without the tag, every `WFULLxxxx.tmp` and the
 VRijkl/VIJKL files of the Wannier-interaction models are byte-identical to
 those of a build that lacks this extension.
 
+<a id="en-pairs"></a>
+
+### 8. Pair densities across two cells: `WINT_PAIR_OFFSETS`
+
+VRijkl contains the matrix elements whose two pair densities each lie within
+one cell, $`\int w^*_{i\mathbf R}w_{j\mathbf R}\,K\,w^*_{k\mathbf 0}w_{l\mathbf 0}`$.
+This covers every density-direct term, the local interaction and the
+same-cell exchange. Inter-cell exchange, pair hopping and bond-charge terms
+involve pair densities whose two orbitals sit in different cells. They are
+built from the same Bloch functions: the sum over $`\mathbf k`$ that forms the
+pair density at momentum $`\mathbf q`$ selects the same-cell part, and a phase
+on each $`\mathbf k`$ selects a displaced pair,
+
+```math
+\sum_{\mathbf k}e^{i\mathbf k\cdot\mathbf d}\,
+\tilde\psi^*_{i\mathbf k}(\mathbf r)\,\tilde\psi_{j,\mathbf k+\mathbf q}(\mathbf r)
+=N\sum_{\mathbf R}e^{i\mathbf q\cdot\mathbf R}\,
+w^*_{i,\mathbf R+\mathbf d}(\mathbf r)\,w_{j\mathbf R}(\mathbf r),
+```
+
+where $`\tilde\psi_{n\mathbf k}`$ are the Bloch functions in the Wannier gauge
+of WANPROJ and $`N`$ is the number of k points. The construction uses the
+k mesh and wavefunctions of the existing calculation. For a list $`D`$ of
+lattice translations it adds
+
+```math
+V_{ijkl}(\mathbf R,\mathbf d,\mathbf d')=\int d^3r\,d^3r'\,
+w^*_{i,\mathbf R+\mathbf d}(\mathbf r)\,w_{j\mathbf R}(\mathbf r)\,
+K(\mathbf r,\mathbf r')\,
+w^*_{k\mathbf d'}(\mathbf r')\,w_{l\mathbf 0}(\mathbf r'),
+\qquad \mathbf d,\mathbf d'\in D,
+```
+
+with $`\mathbf d=\mathbf d'=\mathbf 0`$ equal to VRijkl. The atom-centered
+PAW terms carry the same phase, so every element is taken with the full PAW
+pair density of Section 5. Translations are given in units of the lattice
+vectors, three integers each; $`\mathbf d=\mathbf 0`$ is always included:
+
+```text
+WINT_PAIR_OFFSETS = 1 0 0  -1 0 0  0 1 0  0 -1 0
+```
+
+| Requirement | Reason |
+|---|---|
+| explicit `WINT_KERNEL` with `ALGO = 2E4WA`, `HFRCUT = -2` | the phases enter the full-density WINT route |
+| all kernels, `BVK_WS` and `SLAB_WS` | the kernel acts on each displaced density as on the native one |
+| zero third component for `SLAB_WS` | the slab is periodic only in plane |
+| translations distinct modulo the k mesh | $`\mathbf d`$ and $`\mathbf d+N_i\mathbf a_i`$ select the same density; on a 2×2 mesh $`+\mathbf a_1`$ and $`-\mathbf a_1`$ coincide |
+
+VASP writes `VRDijkl` beside VRijkl. Its columns `I J K L` and the cell
+labels follow VRijkl, so the parser used for VRijkl reads every block. Each
+block header adds `d:` and `dp:`, and the file header states the definition in
+the printed column order. The file is $`N_D^2`$ times the size of VRijkl.
+
+Every q-point process stores one additional density array of
+$`N_{\mathrm{PW}}N_W^2\times16`$ bytes for each nonzero translation in
+$`D\cup(-D)`$. OUTCAR reports this amount before the q loop and the time spent
+in the added steps afterwards. VIJKL and VRijkl are unchanged by the tag.
+The q points are shared among the ranks of one k-point group, and each group
+with `KPAR` > 1 repeats the whole q loop; keep `KPAR = 1`.
+
+The implementation was validated on a two-atom monolayer with spin–orbit
+coupling in an oblique, buckled cell without symmetry. Eight spinor Wannier
+functions sit on four inequivalent centers, and the k mesh is 3×3×1. All seven
+kernels were run with `SLAB_WS`, and `BARE` and `YUKAWA` with `BVK_WS`. Shifting the home cell of each
+Wannier function through a phase in WANPROJ and recomputing VRijkl reproduces the
+corresponding blocks of `VRDijkl` to the printed precision of 10⁻¹⁰ eV, for three
+sets of shifts that include both lattice directions and negative translations.
+The blocks satisfy the exchange and complex-conjugation symmetries of the
+definition above, and the bare-kernel Gram matrix of the displaced pair
+densities is positive semidefinite at every q. Without the tag, VRijkl, VIJKL
+and the numerical content of OUTCAR are byte-identical to the previous release
+for `vasp_std` and `vasp_ncl`.
+
 <a id="en-install"></a>
 
 ### Installation and updating the patch
@@ -1893,6 +1968,48 @@ CHI_TRUNCATION = SLAB
 OUTCAR 中会出现 `CHI_TRUNCATION = SLAB: slab-truncated Coulomb kernel for q/=0, z_c = ... A`。不设此标签或设 `CHI_TRUNCATION = NONE` 时，VASP 的行为与原来相同。
 
 实现在 SnS 单层上（PBE，6×6×1 k 网格，`ENCUTGW = 100`）用 `vasp_std` 和 `vasp_ncl` 做了验证。设 `SLAB` 时，每个 q ≠ 0 处输出的 W，与“由未截断计算反推 χ⁰、再用 slab 核解 Dyson 方程”重建的 W 一致到机器精度（10⁻¹⁵）。截断长度偏离 c/2 仅 1% 时，两者即相差 7×10⁻⁴，所以这项比较同时确定了截断长度。`WFULL0001.tmp`（q = 0）不变，结果也不依赖 `KPAR`。c = 16、20、26 Å 且空带数随 c 等比例增加时，最小面内动量处高斯层密度的屏蔽相互作用在未截断时相差 1.4–1.6%，截断后相差 0.1%。不设标签时，所有 `WFULLxxxx.tmp` 以及 Wannier 相互作用各模型的 VRijkl/VIJKL，都与不含此扩展的版本逐字节相同。
+
+<a id="zh-pairs"></a>
+
+### 8. 跨胞对密度：`WINT_PAIR_OFFSETS`
+
+VRijkl 给出的矩阵元中，两个对密度各自的两个轨道都在同一晶胞，即 $`\int w^*_{i\mathbf R}w_{j\mathbf R}\,K\,w^*_{k\mathbf 0}w_{l\mathbf 0}`$。它包含全部密度直接项、局域相互作用和同胞交换。胞间交换、对跃迁和键电荷项则涉及两个轨道分处不同晶胞的对密度。这些对密度由同一批 Bloch 函数给出：构造动量 $`\mathbf q`$ 的对密度时，对 $`\mathbf k`$ 的求和选出同胞部分；给每个 $`\mathbf k`$ 乘上相位，就选出平移后的轨道对：
+
+```math
+\sum_{\mathbf k}e^{i\mathbf k\cdot\mathbf d}\,
+\tilde\psi^*_{i\mathbf k}(\mathbf r)\,\tilde\psi_{j,\mathbf k+\mathbf q}(\mathbf r)
+=N\sum_{\mathbf R}e^{i\mathbf q\cdot\mathbf R}\,
+w^*_{i,\mathbf R+\mathbf d}(\mathbf r)\,w_{j\mathbf R}(\mathbf r),
+```
+
+其中 $`\tilde\psi_{n\mathbf k}`$ 是 WANPROJ 所定 Wannier gauge 下的 Bloch 函数，$`N`$ 为 k 点数。计算沿用已有的 k 网格和波函数。对给定的晶格平移集合 $`D`$，另外输出
+
+```math
+V_{ijkl}(\mathbf R,\mathbf d,\mathbf d')=\int d^3r\,d^3r'\,
+w^*_{i,\mathbf R+\mathbf d}(\mathbf r)\,w_{j\mathbf R}(\mathbf r)\,
+K(\mathbf r,\mathbf r')\,
+w^*_{k\mathbf d'}(\mathbf r')\,w_{l\mathbf 0}(\mathbf r'),
+\qquad \mathbf d,\mathbf d'\in D,
+```
+
+$`\mathbf d=\mathbf d'=\mathbf 0`$ 即 VRijkl。原子中心的 PAW 项带同样的相位，所以每个矩阵元都取第 5 节的完整 PAW 对密度。平移以晶格矢量为单位，每个平移三个整数，$`\mathbf d=\mathbf 0`$ 总是包含在内：
+
+```text
+WINT_PAIR_OFFSETS = 1 0 0  -1 0 0  0 1 0  0 -1 0
+```
+
+| 条件 | 原因 |
+|---|---|
+| 显式 `WINT_KERNEL`，`ALGO = 2E4WA`，`HFRCUT = -2` | 相位作用在 WINT 的完整密度路径上 |
+| 七种核，`BVK_WS` 与 `SLAB_WS` | 核对平移后的密度与对原有密度的作用方式相同 |
+| `SLAB_WS` 下第三分量为零 | slab 只在面内周期 |
+| 各平移模 k 网格互不相同 | $`\mathbf d`$ 与 $`\mathbf d+N_i\mathbf a_i`$ 选出同一个密度；2×2 网格上 $`+\mathbf a_1`$ 与 $`-\mathbf a_1`$ 重合 |
+
+VASP 在 VRijkl 旁写出 `VRDijkl`。其 `I J K L` 列与晶胞标号沿用 VRijkl，读 VRijkl 的脚本可直接读每个数据块；块头另记 `d:` 与 `dp:`，文件头按输出列的顺序写明上式。文件大小是 VRijkl 的 $`N_D^2`$ 倍。
+
+$`D\cup(-D)`$ 中每个非零平移使每个处理 q 点的进程多存一份 $`N_{\mathrm{PW}}N_W^2\times16`$ 字节的密度；OUTCAR 在 q 循环前给出这部分内存，结束后给出新增步骤的耗时。设此标签不改变 VIJKL 和 VRijkl。q 点分配给同一 k 点组内的各进程；`KPAR` > 1 时每个组都重复整个 q 循环，因此应保持 `KPAR = 1`。
+
+实现在一个带自旋轨道耦合的双原子单层上做了验证。晶胞斜方且有起伏，没有对称性；八个旋量 Wannier 函数分布在四个不等价中心，k 网格为 3×3×1。`SLAB_WS` 下测试了全部七种核，`BVK_WS` 下测试了 `BARE` 与 `YUKAWA`。在 WANPROJ 中用相位平移各 Wannier 函数的归属晶胞后重算 VRijkl，结果与 `VRDijkl` 的对应块在 10⁻¹⁰ eV 的输出精度内一致；三组平移涵盖两个晶格方向和负平移。各块满足上式所含的交换与复共轭对称；bare 核下平移对密度的 Gram 矩阵在每个 q 上半正定。不设标签时，`vasp_std` 与 `vasp_ncl` 的 VRijkl、VIJKL 及 OUTCAR 数值内容都与上一版逐字节相同。
 
 <a id="zh-install"></a>
 

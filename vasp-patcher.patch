@@ -542,11 +542,10 @@ diff --git a/src/mlwf.F b/src/mlwf.F
 diff --git a/src/fock_glb.F b/src/fock_glb.F
 --- a/src/fock_glb.F
 +++ b/src/fock_glb.F
-@@ -62,6 +62,24 @@
- 
+@@ -63,6 +63,26 @@
    !> cutoff for HF kernel applicable to 0 and 3 dimensional systems (molecules)
    REAL(q),SAVE :: HFRCUT=0
-+
+ 
 +  ! Private opt-in Wannier interaction mode. HFRCUT remains a radius internally.
 +  INTEGER, PARAMETER :: WINT_CUTOFF_NATIVE=0, WINT_CUTOFF_WS=1
 +  INTEGER, SAVE :: WINT_CUTOFF_MODE=WINT_CUTOFF_NATIVE
@@ -562,11 +561,14 @@ diff --git a/src/fock_glb.F b/src/fock_glb.F
 +  REAL(q), SAVE :: WINT_R0=0._q, WINT_GATE_D=0._q, WINT_Z0=0._q
 +  REAL(q), SAVE :: WINT_OHNO_A=0._q
 +  REAL(q), SAVE :: WINT_NORMAL(3)=0._q, WINT_NORMAL_USED(3)=0._q, WINT_LAYER_LZ=0._q
++  ! WINT_PAIR_OFFSETS: lattice translations d (column 1 is d=0) of two-cell pair densities.
++  INTEGER, ALLOCATABLE, SAVE :: WINT_PAIR_D(:,:)
 +  REAL(q), SAVE :: WS_TOL=1.0e-8_q
 +  INTEGER, SAVE :: WS_NGRID(3)=0
- 
++
    !> smoothed cutoff function applied in correlated calculations
    REAL(q),SAVE :: HFRCUT_SMOOTH=1._q/200._q
+ 
 diff --git a/src/fock.F b/src/fock.F
 --- a/src/fock.F
 +++ b/src/fock.F
@@ -587,7 +589,7 @@ diff --git a/src/fock.F b/src/fock.F
        REAL(q) RDUM
        COMPLEX(q) CDUM
        LOGICAL LOPEN,LDUM
-@@ -106,6 +107,19 @@
+@@ -106,6 +107,20 @@
        HFSCREEN=0.0_q
        HFSCREENC=0.0_q
        HFRCUT=0.0_q
@@ -602,12 +604,13 @@ diff --git a/src/fock.F b/src/fock.F
 +      WINT_GATE_D=0._q
 +      WINT_Z0=0._q
 +      WINT_NORMAL=0._q
++      IF (ALLOCATED(WINT_PAIR_D)) DEALLOCATE(WINT_PAIR_D)
 +      WS_TOL=1.0e-8_q
 +      WS_NGRID=0
        
        LRSCOR=.FALSE.
        LHFCALC=CALCULATE_RESPONSE_FUNCTIONS().OR.LDMATRIX()
-@@ -115,6 +129,8 @@
+@@ -115,6 +130,8 @@
        FOCKCORR=1
  
        CALL OPEN_INCAR_IF_FOUND(IU5, LOPEN)
@@ -616,7 +619,7 @@ diff --git a/src/fock.F b/src/fock.F
  ! HF calculations
        CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'LHFCALC', LHFCALC, IERR, WRITEXMLINCAR, FOUNDNUMBER=N)
        IF (LHFCALC .AND. IERR==0 .AND. N>=1) THEN
-@@ -577,6 +593,14 @@
+@@ -577,6 +594,14 @@
  
        CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'EVENONLY', EVENONLY, IERR, WRITEXMLINCAR)
  
@@ -631,7 +634,7 @@ diff --git a/src/fock.F b/src/fock.F
        IF (LHFCALC) THEN
  !
  ! read lowest band to be included in HF term
-@@ -690,6 +714,29 @@
+@@ -690,6 +715,29 @@
  ! truncate the potential kernel at a finite radius R
  !
           CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'HFRCUT', HFRCUT, IERR, WRITEXMLINCAR)
@@ -661,11 +664,10 @@ diff --git a/src/fock.F b/src/fock.F
  !
  ! read in AEXX amount of exact exchange and AGGAX and/or MGGAX (default 1-AEXX)
  !
-@@ -911,6 +958,210 @@
- GPOMP !$OMP TARGET UPDATE TO(CMBJ_TYP,LMETA_SC_CMBJ)
+@@ -912,6 +960,286 @@
  
      END SUBROUTINE XC_FOCK_READER
-+
+ 
 +    ! All WINT tags are opt-in, even BARE. Parse them before LHFCALC dispatch
 +    ! so an invalid/unsupported ordinary PBE input cannot silently disappear.
 +    SUBROUTINE WINT_READ_KERNEL_INPUT(LOPEN,IU0,IU5)
@@ -677,7 +679,7 @@ diff --git a/src/fock.F b/src/fock.F
 +      IMPLICIT NONE
 +      LOGICAL, INTENT(IN) :: LOPEN
 +      INTEGER, INTENT(IN) :: IU0,IU5
-+      LOGICAL :: HAS_KERNEL,HAS_KAPPA,HAS_EPS,HAS_BOUNDARY,HAS_R0,HAS_GATE,HAS_Z0,HAS_NORMAL,HAS_OHNO
++      LOGICAL :: HAS_KERNEL,HAS_KAPPA,HAS_EPS,HAS_BOUNDARY,HAS_R0,HAS_GATE,HAS_Z0,HAS_NORMAL,HAS_OHNO,HAS_PAIR
 +      LOGICAL :: IS_GATE,IS_SHEET
 +      INTEGER :: IERR,N
 +      REAL(q) :: REQUESTED_CUTOFF,NSCALE
@@ -705,6 +707,8 @@ diff --git a/src/fock.F b/src/fock.F
 +            CALL vtutor%error('WINT_Z0 requires one finite coordinate in Angstrom')
 +         IF (INDEX(PARSE_ERRORS,'TAG WINT_NORMAL IS NOT ASSIGNED.')>0) &
 +            CALL vtutor%error('WINT_NORMAL requires three finite Cartesian components')
++         IF (INDEX(PARSE_ERRORS,'TAG WINT_PAIR_OFFSETS IS NOT ASSIGNED.')>0) &
++            CALL vtutor%error('WINT_PAIR_OFFSETS requires integer lattice translations, three per offset')
 +      ENDIF
 +      HAS_KERNEL=WINT_TAG_PRESENT('WINT_KERNEL')
 +      HAS_KAPPA=WINT_TAG_PRESENT('WINT_KAPPA')
@@ -715,9 +719,11 @@ diff --git a/src/fock.F b/src/fock.F
 +      HAS_OHNO=WINT_TAG_PRESENT('WINT_OHNO_A')
 +      HAS_Z0=WINT_TAG_PRESENT('WINT_Z0')
 +      HAS_NORMAL=WINT_TAG_PRESENT('WINT_NORMAL')
++      HAS_PAIR=WINT_TAG_PRESENT('WINT_PAIR_OFFSETS')
 +      IF (.NOT.(HAS_KERNEL.OR.HAS_KAPPA.OR.HAS_EPS.OR.HAS_BOUNDARY.OR.HAS_R0.OR.HAS_GATE.OR. &
-+                HAS_Z0.OR.HAS_NORMAL.OR.HAS_OHNO)) RETURN
++                HAS_Z0.OR.HAS_NORMAL.OR.HAS_OHNO.OR.HAS_PAIR)) RETURN
 +      WINT_ENABLED=.TRUE.
++      IF (HAS_PAIR.AND..NOT.HAS_KERNEL) CALL vtutor%error('WINT_PAIR_OFFSETS requires explicit WINT_KERNEL')
 +      IF (.NOT.HAS_KERNEL.AND.(HAS_BOUNDARY.OR.HAS_R0.OR.HAS_GATE.OR.HAS_Z0.OR.HAS_NORMAL.OR.HAS_OHNO)) &
 +         CALL vtutor%error('Layered interaction parameters require explicit WINT_KERNEL')
 +      NAME='BARE'
@@ -852,7 +858,79 @@ diff --git a/src/fock.F b/src/fock.F
 +                         LCONTINUE=.TRUE.,FOUNDNUMBER=N)
 +      IF (IERR/=0.OR.N/=1.OR.REQUESTED_CUTOFF/=-2._q) &
 +         CALL vtutor%error('WINT_KERNEL parameters require HFRCUT=-2 (Wigner-Seitz cutoff)')
++      IF (HAS_PAIR) CALL WINT_READ_PAIR_OFFSETS(LOPEN,IU0,IU5)
 +    END SUBROUTINE WINT_READ_KERNEL_INPUT
++
++    ! WINT_PAIR_OFFSETS = d1 d2 d3 [d1 d2 d3 ...]: integer translations in units of the
++    ! lattice vectors; d=0 is always included and stored first.
++    SUBROUTINE WINT_READ_PAIR_OFFSETS(LOPEN,IU0,IU5)
++      USE reader_tags
++      USE string, ONLY: uppercase
++      USE tutor, ONLY: vtutor
++      IMPLICIT NONE
++      LOGICAL, INTENT(IN) :: LOPEN
++      INTEGER, INTENT(IN) :: IU0,IU5
++      CHARACTER(:), ALLOCATABLE :: VAL
++      INTEGER, ALLOCATABLE :: IVAL(:),JVAL(:)
++      INTEGER :: I,J,K,N,NT,NWORD,IERR,IOS,FIRST
++      LOGICAL :: ZERO_SEEN
++      CHARACTER(*), PARAMETER :: MSG='WINT_PAIR_OFFSETS requires integer lattice translations, three per offset'
++      IF (incar_f%from_hdf5) CALL vtutor%error('WINT_PAIR_OFFSETS requires a text INCAR')
++      IF (ALLOCATED(incar_f%tags)) THEN
++         DO I=1,SIZE(incar_f%tags)
++            IF (UPPERCASE(incar_f%tags(I)%key)=='WINT_PAIR_OFFSETS') THEN
++               VAL=incar_f%tags(I)%val; EXIT
++            ENDIF
++         ENDDO
++      ENDIF
++      IF (.NOT.ALLOCATED(VAL)) CALL vtutor%error(MSG)
++      IF (INDEX(VAL,',')>0) CALL vtutor%error('WINT_PAIR_OFFSETS: separate the integers by spaces')
++      DO I=1,LEN(VAL)
++         IF (VAL(I:I)==CHAR(9).OR.VAL(I:I)==CHAR(10).OR.VAL(I:I)==CHAR(13)) VAL(I:I)=' '
++      ENDDO
++      ! Every word must be an optionally signed integer of at most three digits.
++      NWORD=0;FIRST=0
++      DO I=1,LEN(VAL)+1
++         IF (I<=LEN(VAL)) THEN
++            IF (VAL(I:I)/=' ') THEN
++               IF (FIRST==0) FIRST=I
++               CYCLE
++            ENDIF
++         ENDIF
++         IF (FIRST==0) CYCLE
++         NWORD=NWORD+1;K=FIRST;IF (VAL(K:K)=='+'.OR.VAL(K:K)=='-') K=K+1
++         IF (K>I-1.OR.VERIFY(VAL(K:I-1),'0123456789')/=0) &
++            CALL vtutor%error('WINT_PAIR_OFFSETS: '//VAL(FIRST:I-1)//' is not an integer lattice translation')
++         IF (I-K>3) CALL vtutor%error('WINT_PAIR_OFFSETS: components must lie between -999 and 999')
++         FIRST=0
++      ENDDO
++      IF (NWORD<3.OR.MOD(NWORD,3)/=0) CALL vtutor%error(MSG)
++      ALLOCATE(IVAL(NWORD),JVAL(NWORD))
++      READ(VAL,*,IOSTAT=IOS) IVAL
++      IF (IOS/=0) CALL vtutor%error(MSG)
++      ! the native reader must see the same list (also registers the tag)
++      JVAL=0
++      CALL PROCESS_INCAR(LOPEN,IU0,IU5,'WINT_PAIR_OFFSETS',JVAL,NWORD,IERR,WRITEXMLINCAR, &
++                         LCONTINUE=.TRUE.,FOUNDNUMBER=N)
++      IF (IERR/=0.OR.N/=NWORD.OR.ANY(JVAL/=IVAL)) &
++         CALL vtutor%error('WINT_PAIR_OFFSETS: the INCAR reader returns a different list; separate the integers by spaces')
++      ALLOCATE(WINT_PAIR_D(3,NWORD/3+1))
++      WINT_PAIR_D=0;NT=1;ZERO_SEEN=.FALSE.
++      DO I=1,NWORD/3
++         IF (ALL(IVAL(3*I-2:3*I)==0)) THEN
++            IF (ZERO_SEEN) CALL vtutor%error('WINT_PAIR_OFFSETS lists the translation 0 0 0 twice')
++            ZERO_SEEN=.TRUE.;CYCLE
++         ENDIF
++         DO J=2,NT
++            IF (ALL(WINT_PAIR_D(:,J)==IVAL(3*I-2:3*I))) &
++               CALL vtutor%error('WINT_PAIR_OFFSETS lists a translation twice')
++         ENDDO
++         NT=NT+1;WINT_PAIR_D(:,NT)=IVAL(3*I-2:3*I)
++      ENDDO
++      WINT_PAIR_D=WINT_PAIR_D(:,1:NT)
++      IF (WINT_BOUNDARY==WINT_BOUNDARY_SLAB.AND.ANY(WINT_PAIR_D(3,:)/=0)) &
++         CALL vtutor%error('WINT_PAIR_OFFSETS with WINT_BOUNDARY=SLAB_WS requires zero normal (third) components')
++    END SUBROUTINE WINT_READ_PAIR_OFFSETS
 +
 +    LOGICAL FUNCTION WINT_TAG_PRESENT(KEY)
 +      USE reader_tags, ONLY: incar_f,COUNT_ELEMENTS
@@ -869,10 +947,11 @@ diff --git a/src/fock.F b/src/fock.F
 +         ENDDO
 +      ENDIF
 +    END FUNCTION WINT_TAG_PRESENT
- 
++
  
  !**********************************************************************
-@@ -1994,6 +2245,255 @@
+ !
+@@ -1994,6 +2322,255 @@
  ! 
  !**********************************************************************
  
@@ -1128,7 +1207,7 @@ diff --git a/src/fock.F b/src/fock.F
      SUBROUTINE SET_GFAC_WAVEFUN(WDES1, LATT_CUR, FSG, POTFAK, ENCUT, ENCUTSOFT)
        USE constant
        USE wave
-@@ -2453,6 +2953,7 @@
+@@ -2453,6 +3030,7 @@
        INTEGER NK
  
        FSG_STORE=0
@@ -1145,12 +1224,28 @@ diff --git a/src/dmft.F b/src/dmft.F
    USE fock
 +  USE wint_paw, ONLY: wint_paw_context,wint_paw_accumulator,WINT_PAW_PREPARE,WINT_PAW_RESET, &
 +     WINT_PAW_BEGIN_ACCUMULATOR,WINT_PAW_ACCUMULATE_BATCH,WINT_PAW_ADD_ACCUMULATED,WINT_PAW_RESET_ACCUMULATOR, &
-+     WINT_PAW_INFO,WINT_PAW_MEMORY_INFO
++     WINT_PAW_INFO,WINT_PAW_MEMORY_INFO,WINT_PAW_ACCUMULATOR_BYTES
 +  USE wint_layered, ONLY: wlayer_apply,wlayer_info
    USE chi_base
    USE wpot
    USE lattice
-@@ -57,7 +61,185 @@
+@@ -43,6 +47,15 @@
+   GDEF, ALLOCATABLE :: TWO_CENTRE_4W( :, :, :, :)
+   ! two electron four orbital integrals at two centers, frequency dependent
+   GDEF, ALLOCATABLE :: TWO_CENTRE_4W_FREQ( :, :, :, :, :)
++  ! WINT_PAIR_OFFSETS: V(R, VRijkl index, d, d') of pair densities across two cells
++  GDEF, ALLOCATABLE :: WINT_PAIR_V(:,:,:,:)
++  ! accumulated density translations t (t=0 first) and the t of each row d and column d'
++  LOGICAL, PRIVATE, SAVE :: LPAIR=.FALSE.
++  INTEGER, ALLOCATABLE, PRIVATE, SAVE :: PAIR_T(:,:),PAIR_ROW(:),PAIR_COL(:)
++  COMPLEX(q), ALLOCATABLE, PRIVATE, SAVE :: PAIR_RHO(:,:,:)
++  TYPE(wint_paw_accumulator), ALLOCATABLE, PRIVATE, SAVE :: PAIR_ACC(:)
++  REAL(q), PRIVATE, SAVE :: PAIR_TIME(4)=0
++  INTEGER, PRIVATE, SAVE :: PAIR_IU6=-1
+  
+   ! some parameter from ADD_XI routine, needed for PIJKL
+   REAL(q), PARAMETER :: PIJKL_EMPTY_THRESHHOLD=0.00001
+@@ -57,7 +70,185 @@
    !print all matrix elements calculated
    REAL(q),PRIVATE, SAVE :: VCUTOFF !high cutoff of V
  
@@ -1337,7 +1432,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  !*********************************************************************
  ! 
  !> High level scheduler:
-@@ -195,6 +377,7 @@
+@@ -195,6 +386,7 @@
       !using Gaunt coeffiecients and Slater integrals
       LMAX_FOCKAE_STORE=LMAX_FOCKAE
       IF (MIMIC_US) THEN
@@ -1345,7 +1440,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         LMAXMP2=-1
       ELSE
         LMAXMP2=4
-@@ -416,6 +599,7 @@
+@@ -416,6 +608,7 @@
       USE mlwf
       USE locproj
       USE crpa, ONLY : CRPA_NUM_WAN
@@ -1353,7 +1448,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
       IMPLICIT NONE
       TYPE(wavedes) WDES
-@@ -446,6 +630,9 @@
+@@ -446,6 +639,9 @@
       INTEGER NKPTS_IRZ
       INTEGER LMAX_FOCKAE_STORE
       REAL(q) :: EFERMI(WDES%ISPIN)
@@ -1363,7 +1458,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
       GDEF, ALLOCATABLE :: CRIJKL(:,:,:,:)   !multi-centre Coulomb integrals
       PROFILING_START( 'dmft_matrix_elements')
-@@ -468,6 +655,28 @@
+@@ -468,6 +664,28 @@
          W%EFERMI = EFERMI
       ENDIF
   
@@ -1392,7 +1487,7 @@ diff --git a/src/dmft.F b/src/dmft.F
       !we need the projection matrices U_matrix and U_matrix_opt in the following
       !so if they are not stored, determine them now
       IF ( CRPA_NUM_WAN < 1) THEN
-@@ -513,6 +722,7 @@
+@@ -513,6 +731,7 @@
       !using Gaunt coeffiecients and Slater integrals
       LMAX_FOCKAE_STORE=LMAX_FOCKAE
       IF (MIMIC_US) THEN
@@ -1400,11 +1495,18 @@ diff --git a/src/dmft.F b/src/dmft.F
         LMAXMP2=-1
       ELSE
         LMAXMP2=4
-@@ -594,6 +804,14 @@
+@@ -585,6 +804,7 @@
+         IF (L2E4W_ALL) THEN
+            CRIJKL = TWO_CENTRE_4W
+            CALL TWO_CENTRE_4W_WRITE( CRIJKL, WGW, WDES, NWTOT, 'VRijkl' )
++           IF (ALLOCATED(WINT_PAIR_V)) CALL WINT_PAIR_WRITE(WGW,NWTOT)
          ENDIF
+ #ifdef VASP_HDF5
+         IF (L2E4W_ALL) THEN
+@@ -595,6 +815,14 @@
  #endif
          ENDIF
-+
+ 
 +     IF (WINT_ENABLED) THEN
 +        LMAX_FOCKAE=LMAX_FOCKAE_STORE
 +        CALL WRITE_DMFT_MATRIX_ELEMENTS(IO,WDES%ISPIN,.FALSE.,CIJKL,COMEGA=COMEGA)
@@ -1412,10 +1514,11 @@ diff --git a/src/dmft.F b/src/dmft.F
 +        IF (IO%IU0>=0) WRITE(IO%IU0,'(A)') ' Full PAW Wannier interaction projection completed'
 +        GOTO 1
 +     ENDIF
- 
++
       !reduce cutoff and compute V using LMAXFOCKE = 4 and LMAXMP2 = -1
       LMAXMP2=-1
-@@ -935,6 +1153,7 @@
+      LMAX_FOCKAE=LMAX_FOCKAE_STORE
+@@ -935,6 +1163,7 @@
               OPEN(NEWUNIT=IUNIT,FILE=FILENAME//TRIM(ADJUSTL(EXTENSION)),STATUS='REPLACE')
                !
               ! write out positions of Ri
@@ -1423,7 +1526,7 @@ diff --git a/src/dmft.F b/src/dmft.F
               WRITE( IUNIT ,'(A)')'# File generated by VASP contains Coulomb matrix elements'
               IF( FILENAME(1:1) == 'V' )THEN
                   WRITE( IUNIT ,'(A)')'# V_ijkl = [ij,R|kl,0] '
-@@ -1119,6 +1338,7 @@
+@@ -1119,6 +1348,7 @@
         WDES,W,KPOINTS,LATT_CUR,T_INFO,P,WGW,NB_START,NB_STOP,COMEGA,LMAX,IO,WIJKL,PIJKL)
  
      USE base
@@ -1431,7 +1534,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      USE pseudo
      USE mpimy
      USE mkpoints
-@@ -1175,11 +1395,20 @@
+@@ -1175,11 +1405,20 @@
      GDEF      , ALLOCATABLE :: CRHO14(:,:)    ! one center charge
      GDEF      , ALLOCATABLE :: CRHO23(:,:)    ! one center charge
      GDEF, ALLOCATABLE :: CHAM(:,:,:,:)    ! hamilton matrix
@@ -1453,7 +1556,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      CHARACTER (LEN=16) :: FILENAME_NODE
      ! one-center terms
      TYPE (one_center_handle), POINTER :: H => NULL()
-@@ -1192,11 +1421,20 @@
+@@ -1192,11 +1431,20 @@
      INTEGER :: NQ_
      ! two electron four orbital integrals in a Wannier basis
      PROFILING_START( 'calculate_wijkl_twocentre' )
@@ -1475,7 +1578,15 @@ diff --git a/src/dmft.F b/src/dmft.F
         CALL SET_UP_ONE_CENTER_H(WDES, P, T_INFO, LMAX, H)
      ENDIF
  
-@@ -1296,13 +1534,48 @@
+@@ -1273,6 +1521,7 @@
+            ENDIF 
+            WRITE(*,*)
+        ENDIF
++    IF (LWINT_HIGH.AND.ALLOCATED(WINT_PAIR_D)) CALL WINT_PAIR_PREPARE(WDES,WGW,NGLB,IO)
+ 
+ 
+ !==========================================================================
+@@ -1296,18 +1545,54 @@
         IF (NQ>=0) THEN
            CALL SETWDES(WGW, WGWQ, NQ)
            NP =WGWQ%NGVECTOR
@@ -1524,7 +1635,13 @@ diff --git a/src/dmft.F b/src/dmft.F
            IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
               ALLOCATE(CRHO14(H%TOTAL_ENTRIES, NGLB* NGLB ), CRHO23(H%TOTAL_ENTRIES, NGLB* NGLB )) 
            ELSE
-@@ -1363,10 +1636,18 @@
+              ALLOCATE(CRHO14(1, NGLB* NGLB ), CRHO23(1, NGLB* NGLB )) 
+           ENDIF
++          IF (LPAIR) CALL WINT_PAIR_BEGIN_Q(WINT_CTX,NP,NGLB)
+ 
+        ENDIF
+ 
+@@ -1363,10 +1648,19 @@
  !==========================================================================
            IF (NQ>=0) THEN
               CALL SETWDES(WHF%WDES,WDESK4,K4)
@@ -1534,6 +1651,7 @@ diff --git a/src/dmft.F b/src/dmft.F
 +                CALL WINT_PAW_ACCUMULATE_BATCH(WINT_CTX,WINT_ACC,W1,W4, &
 +                   WHF%WDES%VKPT(:,K1)-WHF%WDES%VKPT(:,K4),IERR,WINT_MESSAGE)
 +                IF (IERR/=0) CALL vtutor%error('PAW projector accumulation failed: '//TRIM(WINT_MESSAGE))
++                IF (LPAIR) CALL WINT_PAIR_ADD_K1(WHF,WGW,W1,K1,W4,K4,NGLB,WINT_CTX)
 +             ELSE
               CALL ONEELECTRON_CHARGE( &
                    WHF,H,LATT_CUR, WGW, &
@@ -1543,7 +1661,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                      
               !=============================================================
               ! calculation of PIJKL
-@@ -1379,6 +1660,10 @@
+@@ -1379,6 +1673,10 @@
         ENDDO !  k1
  
         IF (NQ>=0) THEN
@@ -1554,7 +1672,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            DO N=1,NGLB*NGLB
               GCHG14(1:NP,N)=GCHG14(1:NP,N)*SQRT((1.0_q/GRIDHF%NPLWV))
            ENDDO
-@@ -1400,6 +1685,9 @@
+@@ -1400,6 +1698,9 @@
                       WPOTH%WPOT(NQ)%RESPONSEFUN(1,1,1), SIZE(WPOTH%WPOT(NQ)%RESPONSEFUN,1), GCHG14(1,1), SIZE(GCHG14,1), &
                       (0.0_q,0.0_q), GCHG23(1,1), SIZE(GCHG23,1) )
               ENDIF
@@ -1564,11 +1682,10 @@ diff --git a/src/dmft.F b/src/dmft.F
            ELSE
               CALL ZCOPY( SIZE(GCHG14,1)*NGLB*NGLB,  GCHG14(1,1), 1, GCHG23(1,1), 1)
               ! multiply with potential factor
-@@ -1425,6 +1713,14 @@
-                   CRHO23(1,1), SIZE(CRHO23,1), CRHO14(1,1), SIZE(CRHO14,1), &
+@@ -1426,6 +1727,14 @@
                    one , CHAM(1,1,1,1), SIZE(CHAM,1)*SIZE(CHAM,2))
               NFLOAT=NFLOAT+8._q*NGLB*NGLB*NGLB*NGLB*H%TOTAL_ENTRIES
-+          ENDIF
+           ENDIF
 +          IF (LWINT_HIGH) THEN
 +             CALL WINT_CHECK_FINITE(CHAM)
 +             IF (WINT_BOUNDARY==WINT_BOUNDARY_SLAB) THEN
@@ -1576,10 +1693,11 @@ diff --git a/src/dmft.F b/src/dmft.F
 +             ELSE
 +             CALL WINT_AUDIT_QBLOCK(WDES,WGWQ,NQ,NGLB,POTFAK(1:NP),GCHG14,GCHG23,CHAM,SCALE,LATT_CUR)
 +             ENDIF
-           ENDIF
++          ENDIF
            DO N2=1,NGLB
               DO N3=1,NGLB
-@@ -1440,7 +1736,11 @@
+                 DO N4=1,NGLB
+@@ -1440,7 +1749,11 @@
               DO R1=1,WDES%NKPTS
                  !CPHASE= EXP(CITPI* (+SUM(WDES%VKPT(:,K1)*WPOS(:,R1)-SUM(WDES%VKPT(:,K4)*WPOS(:,R1)))))
                  !> this phase factor makes much more sense: k1-k4 = q 
@@ -1591,7 +1709,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  
                  DO N1=1,NGLB
                     DO N2=1,NGLB
-@@ -1448,7 +1748,12 @@
+@@ -1448,13 +1761,19 @@
                           DO N4=1,NGLB
                              !IDX = (N4-1) * NGLB**3 + (N3-1) * NGLB**2 + (N2-1) * NGLB + N1
                              IDX = (N1-1) * NGLB**3 + (N2-1) * NGLB**2 + (N3-1) * NGLB + N4
@@ -1604,7 +1722,14 @@ diff --git a/src/dmft.F b/src/dmft.F
                           ENDDO
                        ENDDO
                     ENDDO
-@@ -1565,9 +1870,37 @@
+                 ENDDO
+              ENDDO
+           ENDIF
++          IF (LPAIR) CALL WINT_PAIR_FINISH_Q(WDES,WGWQ,LATT_CUR,NGLB,SCALE,POTFAK,GCHG14,GCHG23,WINT_CTX)
+        ENDIF
+ !==========================================================================
+ !       loop over second spin not neccessary, because of symmetry
+@@ -1565,9 +1884,37 @@
      ENDDO ! spin
  
      IF (NQ>=0) THEN
@@ -1642,7 +1767,336 @@ diff --git a/src/dmft.F b/src/dmft.F
  !==========================================================================
      CALL STOP_TIMING("WIJKL+",IO%IU6,XMLTAG='total')
  
-@@ -2714,7 +3047,7 @@
+@@ -1579,6 +1926,7 @@
+     IF (L2E4W_ALL) THEN
+        CALLMPI( M_sum_g(WGW%COMM_INTER, TWO_CENTRE_4W, SIZE(TWO_CENTRE_4W) ))
+     ENDIF
++    IF (LPAIR) CALL WINT_PAIR_COLLECT(WGW,IO)
+ 
+ 
+     IF (PRESENT(WIJKL)) THEN
+@@ -1626,6 +1974,320 @@
+ 
+   END SUBROUTINE CALCULATE_WIJKL_TWOCENTRE
+ 
++!*********************************************************************
++!
++! WINT_PAIR_OFFSETS: pair densities whose two orbitals sit in cells
++! that differ by a lattice translation. Weighting the k1 sum with
++! exp(-2 pi i k1.t) turns the q density
++!    sum_k1 w_k1,n1(r) w*_k1-q,n4(r)  (n1 in cell R, n4 in cell R)
++! into one with n1 in cell R+t (full PAW density, the one-centre
++! part through the same weight on the k1 projectors).
++! A block (d,d') uses t=d for the conjugated rows and t=-d' for the
++! columns; block R collects exp(2 pi i q.(R-d')). The d=d'=0 block
++! is the VRijkl table itself.
++!
++!*********************************************************************
++
++  REAL(q) FUNCTION PAIR_WALL()
++    INTEGER(8) :: C,R
++    CALL SYSTEM_CLOCK(C,R)
++    PAIR_WALL=REAL(C,q)/REAL(R,q)
++  END FUNCTION PAIR_WALL
++
++  SUBROUTINE WINT_PAIR_PREPARE(WDES,WGW,NGLB,IO)
++    USE base
++    USE full_kpoints
++    USE iso_fortran_env, ONLY: int64
++    TYPE (wavedes) WDES,WGW
++    INTEGER NGLB
++    TYPE (in_struct) IO
++    INTEGER :: NK(3),ND,NT,I,J,TMP(3,2*SIZE(WINT_PAIR_D,2))
++    INTEGER(int64) :: BYTES_RHO,BYTES_V
++    ND=SIZE(WINT_PAIR_D,2)
++    NK=[KPOINTS_FULL%NKPX,KPOINTS_FULL%NKPY,KPOINTS_FULL%NKPZ]
++    DO I=1,ND
++       DO J=1,I-1
++          IF (ALL(MODULO(WINT_PAIR_D(:,I)-WINT_PAIR_D(:,J),NK)==0)) &
++             CALL vtutor%error('WINT_PAIR_OFFSETS: translations '//TRIM(PAIR_STR(WINT_PAIR_D(:,J)))//' and '// &
++                TRIM(PAIR_STR(WINT_PAIR_D(:,I)))//' coincide on the k mesh')
++       ENDDO
++    ENDDO
++    ! t set: every d and -d once modulo the mesh
++    NT=0
++    ALLOCATE(PAIR_ROW(ND),PAIR_COL(ND))
++    DO I=1,ND
++       PAIR_ROW(I)=PAIR_FIND(WINT_PAIR_D(:,I))
++    ENDDO
++    DO I=1,ND
++       PAIR_COL(I)=PAIR_FIND(-WINT_PAIR_D(:,I))
++    ENDDO
++    ALLOCATE(PAIR_T(3,NT)); PAIR_T=TMP(:,1:NT)
++    ALLOCATE(WINT_PAIR_V(WDES%NKPTS,NGLB**4,ND,ND))
++    WINT_PAIR_V=0; PAIR_TIME=0; LPAIR=.TRUE.; PAIR_IU6=IO%IU6
++    BYTES_RHO=16_int64*MAXVAL(WGW%NGVECTOR(1:WGW%NKPTS))*NGLB**2*(NT-1)
++    BYTES_V=16_int64*SIZE(WINT_PAIR_V,kind=int64)
++    IF (IO%IU6>=0) THEN
++       WRITE(IO%IU6,'(A,I0,A)') ' WINT pair offsets: ',ND,' translations d (lattice-vector units, d=0 first):'
++       DO I=1,ND
++          WRITE(IO%IU6,'(A,I4,3I6)') '   d',I,WINT_PAIR_D(:,I)
++       ENDDO
++       WRITE(IO%IU6,'(A,I0)') ' WINT pair offsets: additional density accumulators per q rank: ',NT-1
++       WRITE(IO%IU6,'(A,I0)') ' WINT pair offsets: additional density memory per q rank [bytes]: ',BYTES_RHO
++       WRITE(IO%IU6,'(A,I0)') ' WINT pair offsets: V(R,d,dp) table on every rank [bytes]: ',BYTES_V
++    ENDIF
++    IF (IO%IU0>=0) WRITE(IO%IU0,'(A,I0,A,I0,A)') ' WINT pair offsets: ',ND,' translations, ', &
++       BYTES_RHO,' bytes of additional densities per q rank'
++  CONTAINS
++    INTEGER FUNCTION PAIR_FIND(T)
++      INTEGER :: T(3),K
++      DO K=1,NT
++         IF (ALL(MODULO(TMP(:,K)-T,NK)==0)) THEN
++            PAIR_FIND=K; RETURN
++         ENDIF
++      ENDDO
++      NT=NT+1; TMP(:,NT)=T; PAIR_FIND=NT
++    END FUNCTION PAIR_FIND
++  END SUBROUTINE WINT_PAIR_PREPARE
++
++  CHARACTER(40) FUNCTION PAIR_STR(D)
++    INTEGER :: D(3)
++    WRITE(PAIR_STR,'(3I6)') D
++    PAIR_STR=ADJUSTL(PAIR_STR)
++  END FUNCTION PAIR_STR
++
++  SUBROUTINE WINT_PAIR_BEGIN_Q(CTX,NP,NGLB)
++    USE iso_fortran_env, ONLY: int64
++    TYPE(wint_paw_context) CTX
++    INTEGER NP,NGLB
++    INTEGER :: NT,IT,IERR
++    CHARACTER(1024) :: MSG
++    NT=SIZE(PAIR_T,2)
++    IF (NT<2) RETURN
++    ALLOCATE(PAIR_RHO(NP,NGLB*NGLB,2:NT),STAT=IERR)
++    IF (IERR/=0) CALL vtutor%error('WINT pair offsets: allocation of '// &
++       TRIM(str(16_int64*NP*NGLB*NGLB*(NT-1)))//' bytes of pair densities failed')
++    PAIR_RHO=0
++    ALLOCATE(PAIR_ACC(2:NT))
++    DO IT=2,NT
++       CALL WINT_PAW_BEGIN_ACCUMULATOR(CTX,NGLB*NGLB,PAIR_ACC(IT),IERR,MSG,UNBOOKED=.TRUE.)
++       IF (IERR/=0) CALL vtutor%error('WINT pair offsets: PAW accumulator failed: '//TRIM(MSG))
++    ENDDO
++    IF (PAIR_IU6>=0) THEN
++       WRITE(PAIR_IU6,'(A,I0)') ' WINT pair offsets: additional PAW one-centre accumulators per q rank [bytes]: ', &
++          (NT-1)*WINT_PAW_ACCUMULATOR_BYTES(CTX,NGLB*NGLB)
++       PAIR_IU6=-1
++    ENDIF
++  END SUBROUTINE WINT_PAIR_BEGIN_Q
++
++  SUBROUTINE WINT_PAIR_ADD_K1(WHF,WGW,W1,K1,W4,K4,NGLB,CTX)
++    USE full_kpoints
++    USE kpoints_change
++    TYPE (wavespin) WHF
++    TYPE (wavedes) WGW
++    TYPE (wavefun1) W1(:),W4(:)
++    INTEGER K1,K4,NGLB
++    TYPE(wint_paw_context) CTX
++    TYPE (wavedes1) WGWQ
++    COMPLEX(q) :: GWORK(MAX(GRIDHF%MPLWV,WGW%GRID%MPLWV)),CPHASE(GRIDHF%MPLWV)
++    COMPLEX(q), ALLOCATABLE :: COL(:),CT(:)
++    GDEF, ALLOCATABLE :: CPROJ(:,:)
++    LOGICAL :: LPHASE
++    INTEGER :: NT,NQ,NP,NPRO,N1,N4,IT,IERR
++    REAL(q) :: T0
++    CHARACTER(1024) :: MSG
++    NT=SIZE(PAIR_T,2)
++    IF (NT<2) RETURN
++    T0=PAIR_WALL()
++    NQ=KPOINT_IN_FULL_GRID(WHF%WDES%VKPT(:,K1)-WHF%WDES%VKPT(:,K4),KPOINTS_FULL)
++    CALL SETWDES(WGW,WGWQ,NQ)
++    NP=WGWQ%NGVECTOR
++    ALLOCATE(COL(NP),CT(2:NT))
++    DO IT=2,NT
++       CT(IT)=EXP(-CITPI*SUM(WHF%WDES%VKPT(:,K1)*PAIR_T(:,IT)))
++    ENDDO
++    ! plane-wave part, as in ONEELECTRON_CHARGE with FULL_DENSITY
++    CALL SETPHASE(WHF%WDES%VKPT(:,K1)-WHF%WDES%VKPT(:,K4)-WHF%WDES%VKPT(:,NQ),GRIDHF,CPHASE,LPHASE)
++    DO N4=1,NGLB
++       DO N1=1,NGLB
++          CALL PW_CHARGE_TRACE(W1(N1)%WDES1,GWORK(1),W1(N1)%CR(1),W4(N4)%CR(1))
++          IF (LPHASE) CALL APPLY_PHASE(GRIDHF,CPHASE(1),GWORK(1),GWORK(1))
++          CALL FFTEXT(NP,WGWQ%NINDPW(1),GWORK(1),COL(1),WGWQ%GRID,.FALSE.)
++          DO IT=2,NT
++             CALL ZAXPY(NP,CT(IT),COL(1),1,PAIR_RHO(1,N1+NGLB*(N4-1),IT),1)
++          ENDDO
++       ENDDO
++    ENDDO
++    PAIR_TIME(1)=PAIR_TIME(1)+PAIR_WALL()-T0; T0=PAIR_WALL()
++    ! one-centre part: the same weight on the k1 projectors
++    NPRO=W1(1)%WDES1%NPRO
++    ALLOCATE(CPROJ(NPRO,NGLB))
++    DO N1=1,NGLB
++       CPROJ(:,N1)=W1(N1)%CPROJ(1:NPRO)
++    ENDDO
++    DO IT=2,NT
++       DO N1=1,NGLB
++          W1(N1)%CPROJ(1:NPRO)=CT(IT)*CPROJ(:,N1)
++       ENDDO
++       CALL WINT_PAW_ACCUMULATE_BATCH(CTX,PAIR_ACC(IT),W1,W4, &
++          WHF%WDES%VKPT(:,K1)-WHF%WDES%VKPT(:,K4),IERR,MSG)
++       IF (IERR/=0) CALL vtutor%error('WINT pair offsets: PAW accumulation failed: '//TRIM(MSG))
++    ENDDO
++    DO N1=1,NGLB
++       W1(N1)%CPROJ(1:NPRO)=CPROJ(:,N1)
++    ENDDO
++    DEALLOCATE(COL,CT,CPROJ)
++    PAIR_TIME(2)=PAIR_TIME(2)+PAIR_WALL()-T0
++  END SUBROUTINE WINT_PAIR_ADD_K1
++
++  SUBROUTINE WINT_PAIR_FINISH_Q(WDES,WGWQ,LATT_CUR,NGLB,SCALE,POTFAK,GCHG14,GCHG23,CTX)
++    TYPE (wavedes) WDES
++    TYPE (wavedes1) WGWQ
++    TYPE (latt) LATT_CUR
++    INTEGER NGLB
++    REAL(q) :: SCALE,POTFAK(*)
++    COMPLEX(q) :: GCHG14(WGWQ%NGVECTOR,NGLB*NGLB),GCHG23(WGWQ%NGVECTOR,NGLB*NGLB)
++    TYPE(wint_paw_context) CTX
++    GDEF, ALLOCATABLE :: CH(:,:,:,:)
++    COMPLEX(q) :: CPH
++    INTEGER :: NT,ND,NP,IT,ID,JD,IC,N,R1,N1,N2,N3,N4,IDX,IERR
++    REAL(q) :: T0
++    CHARACTER(1024) :: MSG
++    NT=SIZE(PAIR_T,2); ND=SIZE(PAIR_ROW); NP=WGWQ%NGVECTOR
++    T0=PAIR_WALL()
++    DO IT=2,NT
++       CALL WINT_PAW_ADD_ACCUMULATED(CTX,PAIR_ACC(IT),PAIR_RHO(:,:,IT),IERR,MSG)
++       IF (IERR/=0) CALL vtutor%error('WINT pair offsets: PAW density construction failed: '//TRIM(MSG))
++       CALL WINT_PAW_RESET_ACCUMULATOR(PAIR_ACC(IT))
++       DO N=1,NGLB*NGLB
++          PAIR_RHO(1:NP,N,IT)=PAIR_RHO(1:NP,N,IT)*SQRT((1.0_q/GRIDHF%NPLWV))
++       ENDDO
++    ENDDO
++    PAIR_TIME(2)=PAIR_TIME(2)+PAIR_WALL()-T0
++    ALLOCATE(CH(NGLB,NGLB,NGLB,NGLB))
++    DO ID=1,ND
++       IF (ND==1) EXIT
++       ! GCHG23 is free once the native block is done; it holds K rho(d) row by row
++       T0=PAIR_WALL()
++       IF (PAIR_ROW(ID)==1) THEN
++          CALL PAIR_KERNEL(GCHG14)
++       ELSE
++          CALL PAIR_KERNEL(PAIR_RHO(:,:,PAIR_ROW(ID)))
++       ENDIF
++       PAIR_TIME(3)=PAIR_TIME(3)+PAIR_WALL()-T0
++       T0=PAIR_WALL()
++       DO JD=1,ND
++          IF (ID==1.AND.JD==1) CYCLE
++          IC=PAIR_COL(JD)
++          IF (IC==1) THEN
++             CALL GGEMM(trans,'N',NGLB*NGLB,NGLB*NGLB,m_ NP,one,GCHG23(1,1),m_ SIZE(GCHG23,1), &
++                GCHG14(1,1),m_ SIZE(GCHG14,1),zero,CH(1,1,1,1),NGLB*NGLB)
++          ELSE
++             CALL GGEMM(trans,'N',NGLB*NGLB,NGLB*NGLB,m_ NP,one,GCHG23(1,1),m_ SIZE(GCHG23,1), &
++                PAIR_RHO(1,1,IC),m_ SIZE(PAIR_RHO,1),zero,CH(1,1,1,1),NGLB*NGLB)
++          ENDIF
++          CALL WINT_CHECK_FINITE(CH)
++          DO R1=1,WDES%NKPTS
++             CPH=EXP(CITPI*SUM(WGWQ%VKPT*(WPOS(:,R1)-WINT_PAIR_D(:,JD))))
++             DO N1=1,NGLB
++                DO N2=1,NGLB
++                   DO N3=1,NGLB
++                      DO N4=1,NGLB
++                         IDX=(N1-1)*NGLB**3+(N2-1)*NGLB**2+(N3-1)*NGLB+N4
++                         WINT_PAIR_V(R1,IDX,ID,JD)=WINT_PAIR_V(R1,IDX,ID,JD)+CH(N1,N4,N3,N2)*SCALE*SCALE*SCALE*CPH
++                      ENDDO
++                   ENDDO
++                ENDDO
++             ENDDO
++          ENDDO
++       ENDDO
++       PAIR_TIME(4)=PAIR_TIME(4)+PAIR_WALL()-T0
++    ENDDO
++    DEALLOCATE(CH)
++    IF (ALLOCATED(PAIR_RHO)) DEALLOCATE(PAIR_RHO)
++    IF (ALLOCATED(PAIR_ACC)) DEALLOCATE(PAIR_ACC)
++  CONTAINS
++    SUBROUTINE PAIR_KERNEL(RHO)
++      COMPLEX(q) :: RHO(:,:)
++      IF (WINT_BOUNDARY==WINT_BOUNDARY_SLAB) THEN
++         CALL WINT_LAYER_APPLY_NATIVE(WGWQ,LATT_CUR,RHO,GCHG23,IERR,MSG)
++         IF (IERR/=0) CALL vtutor%error('WINT pair offsets: layered interaction failed: '//TRIM(MSG))
++      ELSE
++         GCHG23=RHO
++         DO N=1,NGLB*NGLB
++            CALL APPLY_GFAC_WAVEFUN(WGWQ,GCHG23(1,N),POTFAK(1))
++         ENDDO
++      ENDIF
++    END SUBROUTINE PAIR_KERNEL
++  END SUBROUTINE WINT_PAIR_FINISH_Q
++
++  SUBROUTINE WINT_PAIR_COLLECT(WGW,IO)
++    USE base
++    TYPE (wavedes) WGW
++    TYPE (in_struct) IO
++    CALLMPI( M_sum_g(WGW%COMM_INTER, WINT_PAIR_V, SIZE(WINT_PAIR_V)))
++    WINT_PAIR_V(:,:,1,1)=TWO_CENTRE_4W(:,:,1,1)
++    IF (IO%IU6>=0) WRITE(IO%IU6,'(A,4F12.2)') &
++       ' WINT pair offsets: wall time on the reporting rank [s]: k1 densities, PAW, kernel, contraction: ',PAIR_TIME
++    DEALLOCATE(PAIR_T,PAIR_ROW,PAIR_COL)
++    LPAIR=.FALSE.
++  END SUBROUTINE WINT_PAIR_COLLECT
++
++  SUBROUTINE WINT_PAIR_WRITE(WGW,NGLB)
++    TYPE (wavedes) WGW
++    INTEGER :: NGLB
++    INTEGER, PARAMETER :: LW=57       ! one '(4I4,2F20.10)' record and its newline
++    CHARACTER(LEN=:), ALLOCATABLE :: BUF
++    CHARACTER(LEN=120) :: LINE
++    INTEGER :: IUNIT,ND,ID,JD,R1,N1,N2,N3,N4,IDX,P
++    INTEGER :: NODE_ME=1
++#ifdef MPI
++    NODE_ME=WGW%COMM%NODE_ME
++#endif
++    ND=SIZE(WINT_PAIR_V,3)
++    IF (NODE_ME==1) THEN
++       OPEN(NEWUNIT=IUNIT,FILE='VRDijkl',STATUS='REPLACE')
++       CALL WINT_WRITE_MODEL_HEADER(IUNIT)
++       WRITE(IUNIT,'(A)') '# File generated by VASP contains Coulomb matrix elements of pair densities across two cells'
++       WRITE(IUNIT,'(A)') '# Columns I J K L and cells as in VRijkl; the block headed R, d, dp holds'
++       WRITE(IUNIT,'(A)') '#   V_IJKL(R,d,dp) = int dr dr'' w*_L,R+d(r) w_I,R(r) K(r,r'') w*_K,dp(r'') w_J,0(r'')'
++       WRITE(IUNIT,'(A)') '# with spinor components summed in each pair density; d = dp = 0 is VRijkl'
++       WRITE(IUNIT,'(A,I0)') '# Translations d in lattice-vector units: ',ND
++       DO ID=1,ND
++          WRITE(IUNIT,'(A,3I4)') '# d: ',WINT_PAIR_D(:,ID)
++       ENDDO
++       WRITE(IUNIT,'(A)') '#  I   J   K   L          RE(V_IJKL)          IM(V_IJKL)'
++       CLOSE(IUNIT)
++       ! records of one R block are assembled in memory and appended in one stream write
++       OPEN(NEWUNIT=IUNIT,FILE='VRDijkl',STATUS='OLD',ACCESS='STREAM',FORM='UNFORMATTED',POSITION='APPEND')
++       ALLOCATE(CHARACTER(LEN=LW*NGLB**4+LEN(LINE)) :: BUF)
++       DO ID=1,ND
++          DO JD=1,ND
++             DO R1=1,SIZE(WINT_PAIR_V,1)
++                WRITE(LINE,'(A,I4,3F10.6,A,3I4,A,3I4)') '# R: ',R1,WPOS(:,R1), &
++                   '  d:',WINT_PAIR_D(:,ID),'  dp:',WINT_PAIR_D(:,JD)
++                P=LEN_TRIM(LINE)+1
++                BUF(1:P)=LINE(1:P-1)//NEW_LINE('a')
++                DO N4=1,NGLB
++                DO N3=1,NGLB
++                DO N2=1,NGLB
++                DO N1=1,NGLB
++                   IDX=(N4-1)*NGLB**3+(N3-1)*NGLB**2+(N2-1)*NGLB+N1
++                   WRITE(BUF(P+1:P+LW-1),'(4I4,2F20.10)') N1,N2,N3,N4,WINT_PAIR_V(R1,IDX,ID,JD)
++                   BUF(P+LW:P+LW)=NEW_LINE('a')
++                   P=P+LW
++                ENDDO
++                ENDDO
++                ENDDO
++                ENDDO
++                WRITE(IUNIT) BUF(1:P)
++             ENDDO
++          ENDDO
++       ENDDO
++       CLOSE(IUNIT)
++    ENDIF
++    DEALLOCATE(WINT_PAIR_V)
++  END SUBROUTINE WINT_PAIR_WRITE
++
+ 
+ !*********************************************************************
+ !
+@@ -2714,7 +3376,7 @@
  
    SUBROUTINE ONEELECTRON_CHARGE( WHF, H, LATT_CUR, WGW, &
         W1, K1, W4, K4, NB_START, NGLB, NFFT, &
@@ -1651,7 +2105,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
      USE wave_high
      USE constant
-@@ -2742,7 +3075,8 @@
+@@ -2742,7 +3404,8 @@
      COMPLEX(q) :: GWORK( MAX(GRIDHF%MPLWV,WGW%GRID%MPLWV))
      COMPLEX(q) :: CPHASE(GRIDHF%MPLWV)
      GDEF, ALLOCATABLE :: CRHOLM(:), CRHO_TMP(:,:) ! augmentation occupancy matrix
@@ -1661,7 +2115,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
      ! set the descriptor for wavefunctions at the point k1-k4
      ! the product w*_k4,n4(r) w_k1,n1(r) corresponds to a wavevector q
-@@ -2758,7 +3092,9 @@
+@@ -2758,7 +3421,9 @@
            str(K1) // " " // str(K4) // " " // str(NP) // " " // str(SIZE(GCHG14,1)), __FILE__, __LINE__)
      ENDIF
  
@@ -1672,7 +2126,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
         ALLOCATE(CRHO_TMP(H%TOTAL_ENTRIES,1))
      ENDIF
-@@ -2773,7 +3109,7 @@
+@@ -2773,7 +3438,7 @@
      ! to cure the problem
      CALL SETPHASE(WHF%WDES%VKPT(:,K1)-WHF%WDES%VKPT(:,K4)-WHF%WDES%VKPT(:,NQ), GRIDHF,CPHASE,LPHASE)
      ! set phase factor in fast_aug
@@ -1681,7 +2135,7 @@ diff --git a/src/dmft.F b/src/dmft.F
   
      DO N4=1,NGLB
         NB4_INTO_TOT=N4+NB_START-1
-@@ -2781,7 +3117,13 @@
+@@ -2781,7 +3446,13 @@
         DO N1=1,NGLB
            NB1_INTO_TOT=N1+NB_START-1
            
@@ -1696,7 +2150,7 @@ diff --git a/src/dmft.F b/src/dmft.F
               CALL FOCK_CHARGE_ONE_CENTER_NOINT( W1(N1), W4(N4), GWORK(1), &
                    H, CRHO_TMP, CRHOLM,  SIZE(CRHOLM))
               IF (LPHASE) THEN
-@@ -2802,7 +3144,7 @@
+@@ -2802,7 +3473,7 @@
      ENDDO
      
      ! deallocation
@@ -1705,7 +2159,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
         DEALLOCATE(CRHO_TMP)
      ENDIF
-@@ -3356,6 +3698,16 @@
+@@ -3356,6 +4027,16 @@
          ENDDO
       ENDIF 
  
@@ -1722,7 +2176,7 @@ diff --git a/src/dmft.F b/src/dmft.F
       NWLOW=-1
       CALL PROCESS_INCAR(.FALSE., IO%IU0, IO%IU5, 'NWLOW', NWLOW, IERR, WRITEXMLINCAR)
  
-@@ -3548,8 +3900,13 @@
+@@ -3548,8 +4229,13 @@
                  ELSE
                     OPEN(UNIT=99,FILE='VIJKL.'//EXTENSION,STATUS='REPLACE')
                  ENDIF
@@ -1736,7 +2190,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  WRITE( 99 ,'(A,F20.12)')'#  I   J   K   L          RE(V_IJKL)          IM(V_IJKL)'
                  !print all matrix elements into VIJKL
                  DO N4=1,NWTOT
-@@ -3567,7 +3924,9 @@
+@@ -3567,7 +4253,9 @@
                  WRITE(IO%IU6,*)
                  WRITE(IO%IU6,'(" spin components:",2I3)') ISP1,ISP2
                  ! Write WIJKL(I,I,J,J) to OUTCAR
@@ -1747,7 +2201,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_iijj:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_iijj between LOCPROJs:'
-@@ -3587,7 +3946,9 @@
+@@ -3587,7 +4275,9 @@
                     WRITE(IO%IU6,*)
                  ENDDO 
                  ! Write WIJKL(I,J,J,I) to OUTCAR
@@ -1758,7 +2212,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijji:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijji between LOCPROJs:'
-@@ -3607,7 +3968,9 @@
+@@ -3607,7 +4297,9 @@
                     WRITE(IO%IU6,*)
                  ENDDO 
                  ! Write WIJKL(I,J,I,J) to OUTCAR
@@ -1769,7 +2223,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijij:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijij between LOCPROJs:'
-@@ -3628,7 +3991,11 @@
+@@ -3628,7 +4320,11 @@
                  ENDDO 
  
                  ! Write Hubbard Kanamori parameter
@@ -1781,7 +2235,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  CTMP1 = 0
                  CTMP2 = 0
                  CTMP3 = 0
-@@ -3645,11 +4012,27 @@
+@@ -3645,11 +4341,27 @@
                  IF ( NWTOTSUB > 1 ) THEN
                     CTMP2 = CTMP2/REAL(NWTOTSUB*(NWTOTSUB-1),q)
                     CTMP3 = CTMP3/REAL(NWTOTSUB*(NWTOTSUB-1),q) 
@@ -2688,7 +3142,7 @@ diff --git a/src/wint_paw.F b/src/wint_paw.F
 new file mode 100644
 --- /dev/null
 +++ b/src/wint_paw.F
-@@ -0,0 +1,840 @@
+@@ -0,0 +1,855 @@
 +#include "symbol.inc"
 +! Original bounded-workspace raw PAW density adapter; external native trial.
 +MODULE wint_paw
@@ -2704,7 +3158,7 @@ new file mode 100644
 + PRIVATE
 + PUBLIC::wint_paw_context,wint_paw_accumulator,wint_paw_prepare,wint_paw_reset,wint_paw_info
 + PUBLIC::wint_paw_begin_accumulator,wint_paw_accumulate_batch,wint_paw_add_accumulated
-+ PUBLIC::wint_paw_reset_accumulator,wint_paw_add_density,wint_paw_memory_info
++ PUBLIC::wint_paw_reset_accumulator,wint_paw_add_density,wint_paw_memory_info,wint_paw_accumulator_bytes
 + INTERFACE
 +  SUBROUTINE MRG_PROJ(wd,global_proj,local_proj)
 +   USE prec
@@ -3172,12 +3626,15 @@ new file mode 100644
 +   ENDDO
 +  ENDDO
 + END SUBROUTINE
-+ SUBROUTINE wint_paw_begin_accumulator(ctx,npairs,acc,ierr,message)
++ ! unbooked: allocate outside the workspace ledger, so that the G blocking of
++ ! other accumulators does not depend on this one (WINT_PAIR_OFFSETS)
++ SUBROUTINE wint_paw_begin_accumulator(ctx,npairs,acc,ierr,message,unbooked)
 +  TYPE(wint_paw_context),INTENT(IN)::ctx
 +  INTEGER,INTENT(IN)::npairs
 +  TYPE(wint_paw_accumulator),INTENT(INOUT)::acc
 +  INTEGER,INTENT(OUT)::ierr
 +  CHARACTER(*),INTENT(OUT)::message
++  LOGICAL,OPTIONAL,INTENT(IN)::unbooked
 +  INTEGER::nt,stat
 +  INTEGER(int64)::bytes
 +  ierr=0;message='';CALL wint_paw_reset_accumulator(acc)
@@ -3188,6 +3645,9 @@ new file mode 100644
 +  DO nt=1,SIZE(ctx%species)
 +   bytes=bytes+16_int64*ctx%species(nt)%natom*ctx%species(nt)%ne*INT(npairs,int64)
 +  ENDDO
++  IF(PRESENT(unbooked))THEN
++   IF(unbooked)bytes=0
++  ENDIF
 +  IF(.NOT.hold_bytes(bytes))THEN
 +   ierr=2;message='WINT PAW: accumulator exceeds total 512MiB workspace';RETURN
 +  ENDIF
@@ -3205,6 +3665,15 @@ new file mode 100644
 +  ENDIF
 +  acc%ready=.true.;message='raw PAW k-sum accumulator ready'
 + END SUBROUTINE
++ INTEGER(int64) FUNCTION wint_paw_accumulator_bytes(ctx,npairs)
++  TYPE(wint_paw_context),INTENT(IN)::ctx
++  INTEGER,INTENT(IN)::npairs
++  INTEGER::nt
++  wint_paw_accumulator_bytes=0
++  DO nt=1,SIZE(ctx%species)
++   wint_paw_accumulator_bytes=wint_paw_accumulator_bytes+16_int64*ctx%species(nt)%natom*ctx%species(nt)%ne*INT(npairs,int64)
++  ENDDO
++ END FUNCTION
 + SUBROUTINE wint_paw_accumulate_batch(ctx,acc,w1,w4,unfolded_d,ierr,message,weight)
 +  TYPE(wint_paw_context),INTENT(IN)::ctx
 +  TYPE(wint_paw_accumulator),INTENT(INOUT)::acc
