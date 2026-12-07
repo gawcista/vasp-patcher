@@ -738,13 +738,17 @@ material as one ideal plane within a uniform background dielectric.
 |---|---|
 | `WINT_KERNEL=RK_SHEET` | Finite-height ideal polarizable-sheet Green function |
 | `WINT_BOUNDARY=SLAB_WS` | Required boundary representation |
-| `WINT_R0` | Required effective screening length, Å; finite and nonnegative |
+| `WINT_R0` | Required sheet screening length in the background, $`r_0=2\pi\chi_{2D}/\epsilon`$, Å; finite and nonnegative |
 | `WINT_Z0` | Required sheet position and integration-interval center, Å |
 | `WINT_EPS` | Uniform background relative permittivity, default 1; finite and positive |
 
-The displayed equation defines $`r_0`$, including its background-dielectric
-convention. Use that convention and consistent units when converting a
-two-dimensional polarizability into $`r_0`$. At $`r_0=0`$ the sheet response vanishes,
+The displayed equation fixes the convention: `WINT_R0` is the screening length
+of the sheet inside the background, $`r_0=2\pi\chi_{2D}/\epsilon`$, where
+$`\chi_{2D}`$ is the two-dimensional polarizability of the sheet, a length. For
+both charges on the sheet the kernel is
+$`2\pi C/[q(\epsilon+2\pi\chi_{2D}q)]`$. The screening length quoted for a layer
+in vacuum, $`r_0^{\rm vac}=2\pi\chi_{2D}`$, enters as
+`WINT_R0` $`=r_0^{\rm vac}/\epsilon`$. At $`r_0=0`$ the sheet response vanishes,
 leaving the finite-height $`K_0/\epsilon`$ interaction.
 
 #### 4.4 The strict two-dimensional Rytova–Keldysh interaction
@@ -881,8 +885,8 @@ The `dual-gate-bare` and `dual-gate` options in RESPACK use the same continuous 
 |---|---|
 | `WINT_KERNEL=DUAL_GATE_RADIAL` | Midplane gate profile at full relative distance |
 | `WINT_BOUNDARY=SLAB_WS`, `WINT_Z0` | Same planar WS domain and normal density interval as the full gate calculation. Here `WINT_Z0` sets the interval center. |
-| `WINT_GATE_D` | Positive half spacing in Å |
-| `WINT_OHNO_A` | Nonnegative softening length in Å, default 0. Only the radial gate reads this tag. |
+| `WINT_GATE_D` | Positive midpoint-to-each-plate distance $`d`$ in Å; plate spacing is $`2d`$ |
+| `WINT_OHNO_A` | Nonnegative softening length $`a`$ in Å, default 0. It is a fixed length that `WINT_EPS` does not rescale: at fixed $`U_{\rm reg}`$, $`a=C/(\epsilon U_{\rm reg})`$ changes with $`\epsilon`$. Only the radial gate reads this tag. |
 | `WINT_EPS` | Uniform relative permittivity, default 1 |
 
 #### 4.7 Two grounded plates enclosing a polarizable sheet
@@ -1063,7 +1067,10 @@ transition-density matrix elements need not be positive.
 The polarizable-sheet models of Section 4 require a screening length for the
 material. One way to determine it is to compute the static RPA screening of an
 untwisted reference slab and fit the sheet model to it
-[Qiu, da Jornada and Louie](https://doi.org/10.1103/PhysRevB.93.235435). In a
+[Qiu, da Jornada and Louie](https://doi.org/10.1103/PhysRevB.93.235435). The
+slab is computed in vacuum, so the fitted length is $`r_0^{\rm vac}`$; for a
+background `WINT_EPS` $`=\epsilon`$ the input is
+`WINT_R0` $`=r_0^{\rm vac}/\epsilon`$ (Section 4.3). In a
 supercell, `ALGO=CHI` builds the dielectric matrix from the periodic Coulomb
 kernel $`4\pi C/|\mathbf q+\mathbf G|^2`$. The replicas of the slab along the
 normal then polarize one another, and at small in-plane momentum the screened
@@ -1625,11 +1632,11 @@ G_s(q;z,z')=\frac{2\pi C}{\epsilon q}
 |---|---|
 | `WINT_KERNEL=RK_SHEET` | 保留两个高度的理想极化片 Green 函数 |
 | `WINT_BOUNDARY=SLAB_WS` | 所需的边界表示 |
-| `WINT_R0` | 必需，有效屏蔽长度 Å，有限非负 |
+| `WINT_R0` | 必需，片在背景介质中的屏蔽长度 $`r_0=2\pi\chi_{2D}/\epsilon`$，Å，有限非负 |
 | `WINT_Z0` | 必需，极化片位置和积分区间中心，Å |
 | `WINT_EPS` | 均匀背景相对介电常数，默认 1，有限正值 |
 
-上述方程定义 $`r_0`$ 及其背景介电约定。从二维极化率换算时，需采用一致的单位和同一介电约定。$`r_0=0`$ 时，极化片响应消失，剩下有限高度的 $`K_0/\epsilon`$ 相互作用。
+上述方程确定了约定：`WINT_R0` 是片在背景介质中的屏蔽长度，$`r_0=2\pi\chi_{2D}/\epsilon`$，$`\chi_{2D}`$ 是片的二维极化率，量纲为长度。两个电荷都在片上时，核为 $`2\pi C/[q(\epsilon+2\pi\chi_{2D}q)]`$。文献中对真空中的层给出的屏蔽长度 $`r_0^{\rm vac}=2\pi\chi_{2D}`$ 以 `WINT_R0` $`=r_0^{\rm vac}/\epsilon`$ 输入。$`r_0=0`$ 时，极化片响应消失，剩下有限高度的 $`K_0/\epsilon`$ 相互作用。
 
 #### 4.4 严格二维的 Rytova–Keldysh 相互作用
 
@@ -1736,8 +1743,8 @@ RESPACK 的 `dual-gate-bare` 和 `dual-gate` 在有限晶胞积分前使用相�
 |---|---|
 | `WINT_KERNEL=DUAL_GATE_RADIAL` | 将中面双栅势延拓到三维相对距离 |
 | `WINT_BOUNDARY=SLAB_WS`、`WINT_Z0` | 使用与完整双栅极模型相同的面内 WS 区域和法向密度区间。`WINT_Z0` 在此设定区间中心。 |
-| `WINT_GATE_D` | 两板间距的一半，单位 Å，取正值 |
-| `WINT_OHNO_A` | Ohno 软化长度，单位 Å，取非负值，默认 0，仅用于径向双栅极 |
+| `WINT_GATE_D` | 中面到每侧板的距离 $`d`$，单位 Å，取正值；两板间距为 $`2d`$ |
+| `WINT_OHNO_A` | Ohno 软化长度 $`a`$，单位 Å，取非负值，默认 0。它是固定长度，不随 `WINT_EPS` 缩放：$`U_{\rm reg}`$ 固定时，$`a=C/(\epsilon U_{\rm reg})`$ 随 $`\epsilon`$ 变化。仅用于径向双栅极 |
 | `WINT_EPS` | 均匀背景相对介电常数，默认 1 |
 
 #### 4.7 两块接地板之间的极化片
@@ -1846,7 +1853,7 @@ WINT_GATE_D = 100.0
 ### 7. 孤立层的响应函数：`CHI_TRUNCATION`
 
 第 4 节的极化片模型需要材料的屏蔽长度。一种确定方法是计算未扭转参考层的静态 RPA 屏蔽，再用片模型拟合
-[Qiu、da Jornada 和 Louie](https://doi.org/10.1103/PhysRevB.93.235435)。超胞中的 `ALGO=CHI` 用周期库仑核
+[Qiu、da Jornada 和 Louie](https://doi.org/10.1103/PhysRevB.93.235435)。参考层在真空中计算，拟合得到的是 $`r_0^{\rm vac}`$；背景为 `WINT_EPS` $`=\epsilon`$ 时，输入 `WINT_R0` $`=r_0^{\rm vac}/\epsilon`$（见 4.3 节）。超胞中的 `ALGO=CHI` 用周期库仑核
 $`4\pi C/|\mathbf q+\mathbf G|^2`$ 构造介电矩阵，法向上的周期复本彼此极化。面内动量较小时，屏蔽相互作用趋向堆叠超晶格的值，而不是单层的裸相互作用。VASP 6.5 起的 `KERNEL_TRUNCATION` 作用于基态的 Hartree 势和离子势；响应函数的核另行构造，仍是周期的。
 
 `CHI_TRUNCATION = SLAB` 在所有 $`\mathbf q\neq0`$ 处把这个核换成
