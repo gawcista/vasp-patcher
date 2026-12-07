@@ -5203,7 +5203,7 @@ diff --git a/src/chi_glb.F b/src/chi_glb.F
  
      ! compute two-centre Coulomb integrals 
      CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'LTWO_CENTRE', L2E4W_ALL, IERR, WRITEXMLINCAR )
-@@ -2146,5 +2152,23 @@
+@@ -2146,5 +2152,25 @@
      MSDGW_LWAVE =.FALSE.
      CALL PROCESS_INCAR(LOPEN, IU0, IU5, 'MSDGW_LWAVE', MSDGW_LWAVE, IERR, WRITEXMLINCAR)
  
@@ -5220,6 +5220,8 @@ diff --git a/src/chi_glb.F b/src/chi_glb.F
 +    CASE ('NONE')
 +    CASE ('SLAB')
 +       IF (.NOT. LALGO_CHI) CALL vtutor%error('CHI_TRUNCATION=SLAB is supported only for ALGO=CHI')
++       IF (LADDER) CALL vtutor%error('CHI_TRUNCATION=SLAB supports only the RPA response: '// &
++          'LADDER=.TRUE. or LRPA=.FALSE. would keep the untruncated kernel in the exchange vertex')
 +       LCHI_SLAB=.TRUE.
 +    CASE DEFAULT
 +       CALL vtutor%error('CHI_TRUNCATION requires one name: NONE or SLAB')

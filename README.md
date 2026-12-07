@@ -1120,6 +1120,7 @@ energies integrate $`W`$ over $`\mathbf q`$.
 | third lattice vector along $`z`$, first two in the $`xy`$ plane | $`G_z=2\pi n/c`$ for every $`\mathbf G`$ |
 | one k point along $`\mathbf b_3`$ | $`\mathbf q`$ stays in the plane |
 | charge density, with its tails, thinner than $`c/2`$ | no pair inside the slab is cut |
+| RPA response: no `LADDER = .TRUE.`, no `LRPA = .FALSE.` | the exchange vertex of these options keeps the untruncated kernel; VASP stops if they are combined with `SLAB` |
 
 The last condition is checked by repeating the calculation with a larger vacuum:
 with the truncation, the response at a fixed in-plane momentum no longer depends
@@ -1956,6 +1957,7 @@ v_{\mathrm{slab}}(\mathbf q+\mathbf G)
 | 第三晶格矢量沿 $`z`$，前两个在 $`xy`$ 平面内 | 保证每个 $`\mathbf G`$ 都有 $`G_z=2\pi n/c`$ |
 | 沿 $`\mathbf b_3`$ 只有一个 k 点 | $`\mathbf q`$ 保持在面内 |
 | 电荷密度连同尾部的厚度小于 $`c/2`$ | 层内任何一对电荷都不被截断 |
+| RPA 响应：不设 `LADDER = .TRUE.` 或 `LRPA = .FALSE.` | 这两种设置的交换顶角仍用未截断的核；与 `SLAB` 同时出现时 VASP 停止 |
 
 最后一项可用更大的真空重算检验：截断后，固定面内动量处的响应不再依赖 $`c`$。常规流程的第三步写作
 
