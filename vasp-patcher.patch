@@ -551,13 +551,13 @@ diff --git a/src/fock_glb.F b/src/fock_glb.F
 +  INTEGER, SAVE :: WINT_CUTOFF_MODE=WINT_CUTOFF_NATIVE
 +  ! Frozen-orbital physical interaction, independent of cutoff geometry.
 +  INTEGER, PARAMETER :: WINT_MODEL_BARE=0, WINT_MODEL_YUKAWA=1, WINT_MODEL_RK_SHEET=2, &
-+     WINT_MODEL_RK2D=3, WINT_MODEL_DUAL_GATE=4, WINT_MODEL_DUAL_GATE_RADIAL=5, &
++     WINT_MODEL_RK2D=3, WINT_MODEL_DUAL_GATE_RADIAL=5, &
 +     WINT_MODEL_DUAL_GATE_SHEET=6
 +  INTEGER, PARAMETER :: WINT_BOUNDARY_BVK=0, WINT_BOUNDARY_SLAB=1
 +  INTEGER, SAVE :: WINT_BOUNDARY=WINT_BOUNDARY_BVK
 +  INTEGER, SAVE :: WINT_MODEL=WINT_MODEL_BARE
 +  LOGICAL, SAVE :: WINT_ENABLED=.FALSE.
-+  REAL(q), SAVE :: WINT_KAPPA=0._q, WINT_EPS=1._q
++  REAL(q), SAVE :: WINT_KAPPA=0._q, WINT_EPSILON=1._q
 +  REAL(q), SAVE :: WINT_R0=0._q, WINT_GATE_D=0._q, WINT_Z0=0._q
 +  REAL(q), SAVE :: WINT_OHNO_A=0._q
 +  REAL(q), SAVE :: WINT_NORMAL(3)=0._q, WINT_NORMAL_USED(3)=0._q, WINT_LAYER_LZ=0._q
@@ -597,7 +597,7 @@ diff --git a/src/fock.F b/src/fock.F
 +      WINT_MODEL=WINT_MODEL_BARE
 +      WINT_ENABLED=.FALSE.
 +      WINT_KAPPA=0._q
-+      WINT_EPS=1._q
++      WINT_EPSILON=1._q
 +      WINT_OHNO_A=0._q
 +      WINT_BOUNDARY=WINT_BOUNDARY_BVK
 +      WINT_R0=0._q
@@ -664,7 +664,7 @@ diff --git a/src/fock.F b/src/fock.F
  !
  ! read in AEXX amount of exact exchange and AGGAX and/or MGGAX (default 1-AEXX)
  !
-@@ -912,6 +960,286 @@
+@@ -912,6 +960,282 @@
  
      END SUBROUTINE XC_FOCK_READER
  
@@ -679,7 +679,7 @@ diff --git a/src/fock.F b/src/fock.F
 +      IMPLICIT NONE
 +      LOGICAL, INTENT(IN) :: LOPEN
 +      INTEGER, INTENT(IN) :: IU0,IU5
-+      LOGICAL :: HAS_KERNEL,HAS_KAPPA,HAS_EPS,HAS_BOUNDARY,HAS_R0,HAS_GATE,HAS_Z0,HAS_NORMAL,HAS_OHNO,HAS_PAIR
++      LOGICAL :: HAS_KERNEL,HAS_KAPPA,HAS_EPSILON,HAS_BOUNDARY,HAS_R0,HAS_GATE,HAS_Z0,HAS_NORMAL,HAS_OHNO,HAS_PAIR
 +      LOGICAL :: IS_GATE,IS_SHEET
 +      INTEGER :: IERR,N
 +      REAL(q) :: REQUESTED_CUTOFF,NSCALE
@@ -695,8 +695,8 @@ diff --git a/src/fock.F b/src/fock.F
 +            CALL vtutor%error('WINT_BOUNDARY requires one name: BVK_WS or SLAB_WS')
 +         IF (INDEX(PARSE_ERRORS,'TAG WINT_KAPPA IS NOT ASSIGNED.')>0) &
 +            CALL vtutor%error('WINT_KAPPA requires one finite nonnegative value in Angstrom^-1')
-+         IF (INDEX(PARSE_ERRORS,'TAG WINT_EPS IS NOT ASSIGNED.')>0) &
-+            CALL vtutor%error('WINT_EPS requires one finite positive relative permittivity')
++         IF (INDEX(PARSE_ERRORS,'TAG WINT_EPSILON IS NOT ASSIGNED.')>0) &
++            CALL vtutor%error('WINT_EPSILON requires one finite positive relative permittivity')
 +         IF (INDEX(PARSE_ERRORS,'TAG WINT_R0 IS NOT ASSIGNED.')>0) &
 +            CALL vtutor%error('WINT_R0 requires one finite nonnegative length in Angstrom')
 +         IF (INDEX(PARSE_ERRORS,'TAG WINT_GATE_D IS NOT ASSIGNED.')>0) &
@@ -712,7 +712,7 @@ diff --git a/src/fock.F b/src/fock.F
 +      ENDIF
 +      HAS_KERNEL=WINT_TAG_PRESENT('WINT_KERNEL')
 +      HAS_KAPPA=WINT_TAG_PRESENT('WINT_KAPPA')
-+      HAS_EPS=WINT_TAG_PRESENT('WINT_EPS')
++      HAS_EPSILON=WINT_TAG_PRESENT('WINT_EPSILON')
 +      HAS_BOUNDARY=WINT_TAG_PRESENT('WINT_BOUNDARY')
 +      HAS_R0=WINT_TAG_PRESENT('WINT_R0')
 +      HAS_GATE=WINT_TAG_PRESENT('WINT_GATE_D')
@@ -720,10 +720,11 @@ diff --git a/src/fock.F b/src/fock.F
 +      HAS_Z0=WINT_TAG_PRESENT('WINT_Z0')
 +      HAS_NORMAL=WINT_TAG_PRESENT('WINT_NORMAL')
 +      HAS_PAIR=WINT_TAG_PRESENT('WINT_PAIR_OFFSETS')
-+      IF (.NOT.(HAS_KERNEL.OR.HAS_KAPPA.OR.HAS_EPS.OR.HAS_BOUNDARY.OR.HAS_R0.OR.HAS_GATE.OR. &
++      IF (.NOT.(HAS_KERNEL.OR.HAS_KAPPA.OR.HAS_EPSILON.OR.HAS_BOUNDARY.OR.HAS_R0.OR.HAS_GATE.OR. &
 +                HAS_Z0.OR.HAS_NORMAL.OR.HAS_OHNO.OR.HAS_PAIR)) RETURN
 +      WINT_ENABLED=.TRUE.
 +      IF (HAS_PAIR.AND..NOT.HAS_KERNEL) CALL vtutor%error('WINT_PAIR_OFFSETS requires explicit WINT_KERNEL')
++      IF (HAS_EPSILON.AND..NOT.HAS_KERNEL) CALL vtutor%error('WINT_EPSILON requires explicit WINT_KERNEL')
 +      IF (.NOT.HAS_KERNEL.AND.(HAS_BOUNDARY.OR.HAS_R0.OR.HAS_GATE.OR.HAS_Z0.OR.HAS_NORMAL.OR.HAS_OHNO)) &
 +         CALL vtutor%error('Layered interaction parameters require explicit WINT_KERNEL')
 +      NAME='BARE'
@@ -742,15 +743,13 @@ diff --git a/src/fock.F b/src/fock.F
 +         WINT_MODEL=WINT_MODEL_RK_SHEET
 +      CASE('RK2D')
 +         WINT_MODEL=WINT_MODEL_RK2D
-+      CASE('DUAL_GATE')
-+         WINT_MODEL=WINT_MODEL_DUAL_GATE
 +      CASE('DUAL_GATE_RADIAL')
 +         WINT_MODEL=WINT_MODEL_DUAL_GATE_RADIAL
 +      CASE('DUAL_GATE_SHEET')
 +         WINT_MODEL=WINT_MODEL_DUAL_GATE_SHEET
 +      CASE DEFAULT
 +         CALL vtutor%error('Unknown WINT_KERNEL: '//TRIM(NAME)// &
-+            '; supported: BARE, YUKAWA, RK_SHEET, RK2D, DUAL_GATE, DUAL_GATE_RADIAL, DUAL_GATE_SHEET')
++            '; supported: BARE, YUKAWA, RK_SHEET, RK2D, DUAL_GATE_SHEET, DUAL_GATE_RADIAL')
 +      END SELECT
 +      BOUNDARY_NAME='BVK_WS'
 +      IF (HAS_BOUNDARY) THEN
@@ -774,12 +773,12 @@ diff --git a/src/fock.F b/src/fock.F
 +         IF (.NOT.IEEE_IS_FINITE(WINT_KAPPA).OR.WINT_KAPPA<0._q) &
 +            CALL vtutor%error('WINT_KAPPA must be finite and >= 0 Angstrom^-1')
 +      ENDIF
-+      IF (HAS_EPS) THEN
-+         CALL PROCESS_INCAR(LOPEN,IU0,IU5,'WINT_EPS',WINT_EPS,IERR,WRITEXMLINCAR, &
++      IF (HAS_EPSILON) THEN
++         CALL PROCESS_INCAR(LOPEN,IU0,IU5,'WINT_EPSILON',WINT_EPSILON,IERR,WRITEXMLINCAR, &
 +                            LCONTINUE=.TRUE.,FOUNDNUMBER=N)
-+         IF (IERR/=0.OR.N/=1) CALL vtutor%error('WINT_EPS requires one finite positive relative permittivity')
-+         IF (.NOT.IEEE_IS_FINITE(WINT_EPS).OR.WINT_EPS<=0._q) &
-+            CALL vtutor%error('WINT_EPS must be finite and > 0 (dimensionless)')
++         IF (IERR/=0.OR.N/=1) CALL vtutor%error('WINT_EPSILON requires one finite positive relative permittivity')
++         IF (.NOT.IEEE_IS_FINITE(WINT_EPSILON).OR.WINT_EPSILON<=0._q) &
++            CALL vtutor%error('WINT_EPSILON must be finite and > 0 (dimensionless)')
 +      ENDIF
 +      IF (HAS_R0) THEN
 +         CALL PROCESS_INCAR(LOPEN,IU0,IU5,'WINT_R0',WINT_R0,IERR,WRITEXMLINCAR, &
@@ -819,8 +818,6 @@ diff --git a/src/fock.F b/src/fock.F
 +         WINT_NORMAL=WINT_NORMAL/NSCALE
 +         WINT_NORMAL=WINT_NORMAL/SQRT(SUM(WINT_NORMAL**2))
 +      ENDIF
-+      IF (WINT_MODEL==WINT_MODEL_BARE.AND.(HAS_KAPPA.OR.HAS_EPS)) &
-+         CALL vtutor%error('WINT_KERNEL=BARE does not accept WINT_KAPPA or WINT_EPS')
 +      IF (HAS_KAPPA.AND.WINT_MODEL/=WINT_MODEL_YUKAWA) &
 +         CALL vtutor%error('WINT_KAPPA is only valid for WINT_KERNEL=YUKAWA')
 +      IF (WINT_MODEL==WINT_MODEL_YUKAWA.AND..NOT.HAS_KAPPA) &
@@ -831,10 +828,9 @@ diff --git a/src/fock.F b/src/fock.F
 +         CALL vtutor%error('WINT_R0 is only valid for RK_SHEET, RK2D or DUAL_GATE_SHEET')
 +      IF (IS_SHEET.AND..NOT.HAS_R0) &
 +         CALL vtutor%error('WINT_KERNEL='//TRIM(NAME)//' requires explicit WINT_R0 in Angstrom')
-+      IS_GATE=WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR. &
-+              WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET
++      IS_GATE=WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET
 +      IF (HAS_GATE.AND..NOT.IS_GATE) &
-+         CALL vtutor%error('WINT_GATE_D is only valid for DUAL_GATE, DUAL_GATE_RADIAL or DUAL_GATE_SHEET')
++         CALL vtutor%error('WINT_GATE_D is only valid for DUAL_GATE_SHEET or DUAL_GATE_RADIAL')
 +      IF (IS_GATE.AND..NOT.HAS_GATE) &
 +         CALL vtutor%error('WINT_KERNEL='//TRIM(NAME)//' requires explicit WINT_GATE_D in Angstrom')
 +      IF (HAS_OHNO.AND.WINT_MODEL/=WINT_MODEL_DUAL_GATE_RADIAL) &
@@ -951,7 +947,7 @@ diff --git a/src/fock.F b/src/fock.F
  
  !**********************************************************************
  !
-@@ -1994,6 +2322,255 @@
+@@ -1994,6 +2318,221 @@
  ! 
  !**********************************************************************
  
@@ -975,7 +971,7 @@ diff --git a/src/fock.F b/src/fock.F
 +      LOGICAL, SAVE :: REPORTED=.FALSE., REPORTED_ENABLED=.FALSE.
 +      REAL(q), SAVE :: REPORTED_A(3,3)=0, REPORTED_TOL=0
 +      INTEGER, SAVE :: REPORTED_GRID(3)=0, REPORTED_MODEL=-1
-+      REAL(q), SAVE :: REPORTED_KAPPA=-1, REPORTED_EPS=-1
++      REAL(q), SAVE :: REPORTED_KAPPA=-1, REPORTED_EPSILON=-1
 +      INTEGER, SAVE :: REPORTED_BOUNDARY=-1
 +      REAL(q), SAVE :: REPORTED_R0=-1, REPORTED_GATE=-1, REPORTED_Z0=HUGE(1._q), REPORTED_NORMAL(3)=0._q
 +      REAL(q), SAVE :: REPORTED_OHNO=-1._q
@@ -996,7 +992,8 @@ diff --git a/src/fock.F b/src/fock.F
 +         A(:,I)=LATT_CUR%A(:,I)*REAL(NK(I),q)
 +      ENDDO
 +      IF (WINT_BOUNDARY==WINT_BOUNDARY_SLAB) THEN
-+         CALL wlayer_init(LATT_CUR%A,NK,WINT_MODEL,WINT_KAPPA,WINT_EPS,WINT_R0,WINT_GATE_D, &
++         ! WINT_R0 is the vacuum screening length; the layered module takes the length in the medium.
++         CALL wlayer_init(LATT_CUR%A,NK,WINT_MODEL,WINT_KAPPA,WINT_EPSILON,WINT_R0/WINT_EPSILON,WINT_GATE_D, &
 +                          WINT_Z0,WINT_NORMAL,WS_TOL,WS_NGRID,IERR,MSG,OHNO_A=WINT_OHNO_A)
 +         IF (IERR/=0) CALL vtutor%error('Layered interaction construction failed: '//TRIM(MSG))
 +         CALL wlayer_info(NG2,RIN,ALPHA,LZ,BYTES,NTLOW,NTHIGH,MAXMODE,QUADERR)
@@ -1008,7 +1005,7 @@ diff --git a/src/fock.F b/src/fock.F
 +         ENDIF
 +         IF (IU6>=0) THEN
 +            IF (.NOT.REPORTED.OR.ANY(A/=REPORTED_A).OR.WS_TOL/=REPORTED_TOL.OR.ANY(WS_NGRID/=REPORTED_GRID).OR. &
-+                WINT_MODEL/=REPORTED_MODEL.OR.WINT_KAPPA/=REPORTED_KAPPA.OR.WINT_EPS/=REPORTED_EPS.OR. &
++                WINT_MODEL/=REPORTED_MODEL.OR.WINT_KAPPA/=REPORTED_KAPPA.OR.WINT_EPSILON/=REPORTED_EPSILON.OR. &
 +                WINT_BOUNDARY/=REPORTED_BOUNDARY.OR.WINT_R0/=REPORTED_R0.OR.WINT_GATE_D/=REPORTED_GATE.OR. &
 +                WINT_Z0/=REPORTED_Z0.OR.ANY(WINT_NORMAL/=REPORTED_NORMAL).OR.WINT_OHNO_A/=REPORTED_OHNO) THEN
 +               WRITE(IU6,'(A)') ' WANNIER_INTERACTION_WS: HFRCUT=-2, in-plane BvK WS and open normal cell'
@@ -1023,8 +1020,6 @@ diff --git a/src/fock.F b/src/fock.F
 +                  WRITE(IU6,'(A)') ' WINT_KERNEL: RK_SHEET'
 +               CASE(WINT_MODEL_RK2D)
 +                  WRITE(IU6,'(A)') ' WINT_KERNEL: RK2D'
-+               CASE(WINT_MODEL_DUAL_GATE)
-+                  WRITE(IU6,'(A)') ' WINT_KERNEL: DUAL_GATE'
 +               CASE(WINT_MODEL_DUAL_GATE_RADIAL)
 +                  WRITE(IU6,'(A)') ' WINT_KERNEL: DUAL_GATE_RADIAL'
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_OHNO_A [Angstrom]: ',WINT_OHNO_A
@@ -1032,20 +1027,18 @@ diff --git a/src/fock.F b/src/fock.F
 +                  WRITE(IU6,'(A)') ' WINT_KERNEL: DUAL_GATE_SHEET'
 +                  WRITE(IU6,'(A)') ' Polarizable sheet at WINT_Z0, Lambda(q)=WINT_R0*q^2, plates at WINT_Z0+-WINT_GATE_D'
 +               END SELECT
-+               IF (WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR. &
-+                   WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
++               IF (WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_GATE_D [Angstrom, midplane to each plate]: ',WINT_GATE_D
 +               IF (WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D.OR. &
 +                   WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
-+                  WRITE(IU6,'(A,ES16.8)') ' WINT_R0 [Angstrom]: ',WINT_R0
++                  WRITE(IU6,'(A,ES16.8)') ' WINT_R0 [Angstrom, vacuum screening length]: ',WINT_R0
 +               IF (WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) THEN
 +                  CALL wlayer_cross_info(NXQ,NXR,XQMAX,XTAIL)
 +                  WRITE(IU6,'(A,2I8)') ' WINT gate-sheet cross term Hankel nodes / retained rank: ',NXQ,NXR
 +                  WRITE(IU6,'(A,2ES16.8)') ' WINT gate-sheet cross term q cutoff [1/Angstrom] / discarded SVD tail: ', &
 +                     XQMAX,XTAIL
 +               ENDIF
-+               IF (WINT_MODEL/=WINT_MODEL_BARE) &
-+                  WRITE(IU6,'(A,ES16.8)') ' WINT_EPS [dimensionless relative permittivity]: ',WINT_EPS
++               WRITE(IU6,'(A,ES16.8)') ' WINT_EPSILON [dimensionless relative permittivity]: ',WINT_EPSILON
 +               IF (WINT_MODEL/=WINT_MODEL_RK2D) &
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_Z0 [Angstrom along the declared normal]: ',WINT_Z0
 +               WRITE(IU6,'(A,3F18.10)') ' WINT_NORMAL [Cartesian unit vector]: ',WINT_NORMAL_USED
@@ -1060,7 +1053,7 @@ diff --git a/src/fock.F b/src/fock.F
 +               WRITE(IU6,'(A)') ' WS_NGRID(1:2): in-plane kernel Fourier-grid refinement'
 +               WRITE(IU6,'(A)') ' Full PAW density: converge VCUTOFF and NGX/NGY/NGZ independently'
 +               REPORTED=.TRUE.;REPORTED_A=A;REPORTED_TOL=WS_TOL;REPORTED_GRID=WS_NGRID
-+               REPORTED_MODEL=WINT_MODEL;REPORTED_KAPPA=WINT_KAPPA;REPORTED_EPS=WINT_EPS
++               REPORTED_MODEL=WINT_MODEL;REPORTED_KAPPA=WINT_KAPPA;REPORTED_EPSILON=WINT_EPSILON
 +               REPORTED_ENABLED=WINT_ENABLED;REPORTED_BOUNDARY=WINT_BOUNDARY
 +               REPORTED_R0=WINT_R0;REPORTED_GATE=WINT_GATE_D;REPORTED_Z0=WINT_Z0;REPORTED_NORMAL=WINT_NORMAL
 +               REPORTED_OHNO=WINT_OHNO_A
@@ -1068,31 +1061,32 @@ diff --git a/src/fock.F b/src/fock.F
 +         ENDIF
 +         RETURN
 +      ENDIF
-+      IF (WINT_MODEL==WINT_MODEL_YUKAWA) THEN
-+         CALL ws_init_pair(A,WS_TOL,WS_NGRID,WINT_KAPPA,WINT_EPS,IERR,MSG)
++      IF (WINT_ENABLED) THEN
++         CALL ws_init_pair(A,WS_TOL,WS_NGRID,WINT_KAPPA,WINT_EPSILON,IERR,MSG)
 +      ELSE
 +         CALL ws_init(A,WS_TOL,WS_NGRID,IERR,MSG)
 +      ENDIF
 +      IF (IERR/=0) CALL vtutor%error('WS construction failed: '//TRIM(MSG))
 +      CALL ws_info(NG,ALPHA,RIN,VOLUME,BYTES)
 +      IF (.NOT.REPORTED.OR.ANY(A/=REPORTED_A).OR.WS_TOL/=REPORTED_TOL.OR.ANY(WS_NGRID/=REPORTED_GRID).OR. &
-+          WINT_MODEL/=REPORTED_MODEL.OR.WINT_KAPPA/=REPORTED_KAPPA.OR.WINT_EPS/=REPORTED_EPS.OR. &
++          WINT_MODEL/=REPORTED_MODEL.OR.WINT_KAPPA/=REPORTED_KAPPA.OR.WINT_EPSILON/=REPORTED_EPSILON.OR. &
 +          (WINT_ENABLED.NEQV.REPORTED_ENABLED)) THEN
 +         IF (IU6>=0) THEN
 +            CALL ws_get([0._q,0._q,0._q],HEAD,IERR)
 +            IF (IERR/=0) CALL vtutor%error('WS head evaluation failed')
 +            IF (WINT_ENABLED) THEN
 +               WRITE(IU6,'(A)') ' WANNIER_INTERACTION_WS: HFRCUT=-2, full real-space BvK WS'
++               CALL ws_get_screened([0._q,0._q,0._q],HEAD,IERR)
++               IF (IERR/=0) CALL vtutor%error('WINT direct target head evaluation failed')
 +               IF (WINT_MODEL==WINT_MODEL_YUKAWA) THEN
-+                  CALL ws_get_screened([0._q,0._q,0._q],HEAD,IERR)
-+                  IF (IERR/=0) CALL vtutor%error('WINT direct target head evaluation failed')
 +                  WRITE(IU6,'(A)') ' WINT_KERNEL: YUKAWA'
 +                  WRITE(IU6,'(A,ES16.8)') ' WINT_KAPPA [1/Angstrom]: ',WINT_KAPPA
-+                  WRITE(IU6,'(A,ES16.8)') ' WINT_EPS [dimensionless relative permittivity]: ',WINT_EPS
-+                  WRITE(IU6,'(A,I18)') ' WS pair construction memory cap [bytes/rank]: ',1073741824_int64
 +               ELSE
 +                  WRITE(IU6,'(A)') ' WINT_KERNEL: BARE'
 +               ENDIF
++               WRITE(IU6,'(A,ES16.8)') ' WINT_EPSILON [dimensionless relative permittivity]: ',WINT_EPSILON
++               IF (WINT_MODEL==WINT_MODEL_YUKAWA) &
++                  WRITE(IU6,'(A,I18)') ' WS pair construction memory cap [bytes/rank]: ',1073741824_int64
 +               WRITE(IU6,'(A)') ' Evaluation: full PAW density'
 +               WRITE(IU6,'(A,ES16.8)') ' WINT target head/(Omega*Nq) [eV]: ',HEAD*EDEPS/(4*PI*VOLUME)
 +            ELSE
@@ -1116,7 +1110,7 @@ diff --git a/src/fock.F b/src/fock.F
 +               WRITE(IU6,'(A)') ' WS mode: no old Ewald/FSG head; converge finite-density and WS-face errors with WS_NGRID'
 +            ENDIF
 +            REPORTED=.TRUE.; REPORTED_A=A; REPORTED_TOL=WS_TOL; REPORTED_GRID=WS_NGRID
-+            REPORTED_MODEL=WINT_MODEL; REPORTED_KAPPA=WINT_KAPPA; REPORTED_EPS=WINT_EPS
++            REPORTED_MODEL=WINT_MODEL; REPORTED_KAPPA=WINT_KAPPA; REPORTED_EPSILON=WINT_EPSILON
 +            REPORTED_ENABLED=WINT_ENABLED
 +         ENDIF
 +      ENDIF
@@ -1146,39 +1140,11 @@ diff --git a/src/fock.F b/src/fock.F
 +      ENDDO
 +    END SUBROUTINE SET_GFAC_WAVEFUN_WS
 +
-+    SUBROUTINE SET_GFAC_WINT_REMAINDER(WDES1,LATT_CUR,POTFAK)
-+      USE constant, ONLY: PI,TPI,EDEPS
-+      USE wave, ONLY: wavedes1
-+      USE lattice, ONLY: latt
-+      USE ws_coulomb, ONLY: ws_get_pair
-+      USE, INTRINSIC :: ieee_arithmetic, ONLY: ieee_is_finite
-+      USE tutor, ONLY: vtutor
-+      IMPLICIT NONE
-+      TYPE(wavedes1), INTENT(IN) :: WDES1
-+      TYPE(latt), INTENT(IN) :: LATT_CUR
-+      REAL(q), INTENT(OUT) :: POTFAK(WDES1%NGVECTOR)
-+      REAL(q) :: QV(3),BARE,REMAINDER,SCALE_WS
-+      INTEGER :: NI,IERR
-+      POTFAK=0._q
-+      IF (WINT_MODEL==WINT_MODEL_BARE) RETURN
-+      IF (WINT_BOUNDARY==WINT_BOUNDARY_SLAB) &
-+         CALL vtutor%error('A layered interaction requires the normal matrix operator, not scalar Fourier factors')
-+      CALL WS_PREPARE_KERNEL(LATT_CUR,-1)
-+      SCALE_WS=EDEPS/(4*PI*LATT_CUR%OMEGA*REAL(WDES1%GRID%NPLWV,q))
-+      DO NI=1,WDES1%NGVECTOR
-+         QV=TPI*MATMUL(LATT_CUR%B,WDES1%VKPT+REAL([WDES1%IGX(NI),WDES1%IGY(NI),WDES1%IGZ(NI)],q))
-+         CALL ws_get_pair(QV,BARE,REMAINDER,IERR)
-+         IF (IERR/=0) CALL vtutor%error('WINT remainder Fourier query failed: noncommensurate q or coefficient overflow')
-+         POTFAK(NI)=SCALE_WS*REMAINDER
-+         IF (.NOT.IEEE_IS_FINITE(POTFAK(NI))) CALL vtutor%error('WINT remainder native coefficient overflow')
-+      ENDDO
-+    END SUBROUTINE SET_GFAC_WINT_REMAINDER
-+
 +    SUBROUTINE SET_GFAC_WINT_TARGET(WDES1,LATT_CUR,POTFAK)
 +      USE constant, ONLY: PI,TPI,EDEPS
 +      USE wave, ONLY: wavedes1
 +      USE lattice, ONLY: latt
-+      USE ws_coulomb, ONLY: ws_get,ws_get_screened
++      USE ws_coulomb, ONLY: ws_get_screened
 +      USE, INTRINSIC :: ieee_arithmetic, ONLY: ieee_is_finite
 +      USE tutor, ONLY: vtutor
 +      IMPLICIT NONE
@@ -1193,11 +1159,7 @@ diff --git a/src/fock.F b/src/fock.F
 +      SCALE_WS=EDEPS/(4*PI*LATT_CUR%OMEGA*REAL(WDES1%GRID%NPLWV,q))
 +      DO NI=1,WDES1%NGVECTOR
 +         QV=TPI*MATMUL(LATT_CUR%B,WDES1%VKPT+REAL([WDES1%IGX(NI),WDES1%IGY(NI),WDES1%IGZ(NI)],q))
-+         IF (WINT_MODEL==WINT_MODEL_BARE) THEN
-+            CALL ws_get(QV,TARGET,IERR)
-+         ELSE
-+            CALL ws_get_screened(QV,TARGET,IERR)
-+         ENDIF
++         CALL ws_get_screened(QV,TARGET,IERR)
 +         IF (IERR/=0) CALL vtutor%error('WINT direct target Fourier query failed: noncommensurate q or coefficient overflow')
 +         POTFAK(NI)=SCALE_WS*TARGET
 +         IF (.NOT.IEEE_IS_FINITE(POTFAK(NI))) CALL vtutor%error('WINT direct target native coefficient overflow')
@@ -1207,7 +1169,7 @@ diff --git a/src/fock.F b/src/fock.F
      SUBROUTINE SET_GFAC_WAVEFUN(WDES1, LATT_CUR, FSG, POTFAK, ENCUT, ENCUTSOFT)
        USE constant
        USE wave
-@@ -2453,6 +3030,7 @@
+@@ -2453,6 +2992,7 @@
        INTEGER NK
  
        FSG_STORE=0
@@ -1245,7 +1207,7 @@ diff --git a/src/dmft.F b/src/dmft.F
   
    ! some parameter from ADD_XI routine, needed for PIJKL
    REAL(q), PARAMETER :: PIJKL_EMPTY_THRESHHOLD=0.00001
-@@ -57,7 +70,185 @@
+@@ -57,7 +70,181 @@
    !print all matrix elements calculated
    REAL(q),PRIVATE, SAVE :: VCUTOFF !high cutoff of V
  
@@ -1277,22 +1239,18 @@ diff --git a/src/dmft.F b/src/dmft.F
 +          WRITE(IUNIT,'(A)') '# Interaction kernel: RK_SHEET'
 +       CASE(WINT_MODEL_RK2D)
 +          WRITE(IUNIT,'(A)') '# Interaction kernel: RK2D'
-+       CASE(WINT_MODEL_DUAL_GATE)
-+          WRITE(IUNIT,'(A)') '# Interaction kernel: DUAL_GATE'
 +       CASE(WINT_MODEL_DUAL_GATE_RADIAL)
 +          WRITE(IUNIT,'(A)') '# Interaction kernel: DUAL_GATE_RADIAL'
 +          WRITE(IUNIT,'(A,ES24.16)') '# WINT_OHNO_A [Angstrom]: ',WINT_OHNO_A
 +       CASE(WINT_MODEL_DUAL_GATE_SHEET)
 +          WRITE(IUNIT,'(A)') '# Interaction kernel: DUAL_GATE_SHEET'
 +       END SELECT
-+       IF (WINT_MODEL==WINT_MODEL_DUAL_GATE.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR. &
-+           WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
++       IF (WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL.OR.WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
 +          WRITE(IUNIT,'(A,ES24.16)') '# WINT_GATE_D [Angstrom, midplane to each plate]: ',WINT_GATE_D
 +       IF (WINT_MODEL==WINT_MODEL_RK_SHEET.OR.WINT_MODEL==WINT_MODEL_RK2D.OR. &
 +           WINT_MODEL==WINT_MODEL_DUAL_GATE_SHEET) &
-+          WRITE(IUNIT,'(A,ES24.16)') '# WINT_R0 [Angstrom]: ',WINT_R0
-+       IF (WINT_MODEL/=WINT_MODEL_BARE) &
-+          WRITE(IUNIT,'(A,ES24.16)') '# WINT_EPS [relative permittivity]: ',WINT_EPS
++          WRITE(IUNIT,'(A,ES24.16)') '# WINT_R0 [Angstrom, vacuum screening length]: ',WINT_R0
++       WRITE(IUNIT,'(A,ES24.16)') '# WINT_EPSILON [relative permittivity]: ',WINT_EPSILON
 +       IF (WINT_MODEL/=WINT_MODEL_RK2D) &
 +          WRITE(IUNIT,'(A,ES24.16)') '# WINT_Z0 [Angstrom along the declared normal]: ',WINT_Z0
 +       WRITE(IUNIT,'(A,3ES24.16)') '# WINT_NORMAL [Cartesian unit vector]: ',WINT_NORMAL_USED
@@ -1304,10 +1262,10 @@ diff --git a/src/dmft.F b/src/dmft.F
 +    IF (WINT_MODEL==WINT_MODEL_YUKAWA) THEN
 +       WRITE(IUNIT,'(A)') '# Interaction kernel: YUKAWA; BvK Wigner-Seitz domain'
 +       WRITE(IUNIT,'(A,ES24.16)') '# WINT_KAPPA [1/Angstrom]: ',WINT_KAPPA
-+       WRITE(IUNIT,'(A,ES24.16)') '# WINT_EPS [relative permittivity]: ',WINT_EPS
 +    ELSE
 +       WRITE(IUNIT,'(A)') '# Interaction kernel: BARE; BvK Wigner-Seitz domain'
 +    ENDIF
++    WRITE(IUNIT,'(A,ES24.16)') '# WINT_EPSILON [relative permittivity]: ',WINT_EPSILON
 +    WRITE(IUNIT,'(A)') '# Evaluation: direct projection on full PAW pair densities'
 +  END SUBROUTINE
 +
@@ -1372,7 +1330,7 @@ diff --git a/src/dmft.F b/src/dmft.F
 +    ! The radial model adds its Ohno length after the common scalar header.
 +    AUDIT_FORMAT=MERGE(4,3,WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL)
 +    WRITE(IUNIT) INT([AUDIT_FORMAT,NG,NW,NQ,WDES%NKPTS,GRIDHF%NPLWV,WQ%GRID%NPLWV,LAYOUT,WINT_BOUNDARY],int32)
-+    WRITE(IUNIT) WQ%VKPT,SCALE,WINT_KAPPA,WINT_EPS,WINT_R0,WINT_GATE_D,WINT_Z0,WINT_LAYER_LZ
++    WRITE(IUNIT) WQ%VKPT,SCALE,WINT_KAPPA,WINT_EPSILON,WINT_R0,WINT_GATE_D,WINT_Z0,WINT_LAYER_LZ
 +    IF (WINT_MODEL==WINT_MODEL_DUAL_GATE_RADIAL) WRITE(IUNIT) WINT_OHNO_A
 +    WRITE(IUNIT) INT(WQ%IGX(1:NG),int32),INT(WQ%IGY(1:NG),int32),INT(WQ%IGZ(1:NG),int32)
 +    WRITE(IUNIT) DENSITY,MATRIX
@@ -1420,7 +1378,7 @@ diff --git a/src/dmft.F b/src/dmft.F
 +    OPEN(NEWUNIT=IUNIT,FILE=TRIM(FILENAME),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=IOS)
 +    IF (IOS/=0) CALL vtutor%error('Could not open explicitly requested full-density q-block diagnostic')
 +    WRITE(IUNIT) INT([2,SIZE(TARGET),NW,NQ,WDES%NKPTS,GRIDHF%NPLWV,WQ%GRID%NPLWV,LAYOUT],int32)
-+    WRITE(IUNIT) WQ%VKPT,SCALE,WINT_KAPPA,WINT_EPS
++    WRITE(IUNIT) WQ%VKPT,SCALE,WINT_KAPPA,WINT_EPSILON
 +    WRITE(IUNIT) WQ%IGX(1:SIZE(TARGET)),WQ%IGY(1:SIZE(TARGET)),WQ%IGZ(1:SIZE(TARGET))
 +    WRITE(IUNIT) BARE,TARGET,DENSITY,FULL_BARE,MATRIX
 +    CLOSE(IUNIT)
@@ -1432,7 +1390,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  !*********************************************************************
  ! 
  !> High level scheduler:
-@@ -195,6 +386,7 @@
+@@ -195,6 +382,7 @@
       !using Gaunt coeffiecients and Slater integrals
       LMAX_FOCKAE_STORE=LMAX_FOCKAE
       IF (MIMIC_US) THEN
@@ -1440,7 +1398,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         LMAXMP2=-1
       ELSE
         LMAXMP2=4
-@@ -416,6 +608,7 @@
+@@ -416,6 +604,7 @@
       USE mlwf
       USE locproj
       USE crpa, ONLY : CRPA_NUM_WAN
@@ -1448,7 +1406,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
       IMPLICIT NONE
       TYPE(wavedes) WDES
-@@ -446,6 +639,9 @@
+@@ -446,6 +635,9 @@
       INTEGER NKPTS_IRZ
       INTEGER LMAX_FOCKAE_STORE
       REAL(q) :: EFERMI(WDES%ISPIN)
@@ -1458,7 +1416,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
       GDEF, ALLOCATABLE :: CRIJKL(:,:,:,:)   !multi-centre Coulomb integrals
       PROFILING_START( 'dmft_matrix_elements')
-@@ -468,6 +664,28 @@
+@@ -468,6 +660,28 @@
          W%EFERMI = EFERMI
       ENDIF
   
@@ -1487,7 +1445,7 @@ diff --git a/src/dmft.F b/src/dmft.F
       !we need the projection matrices U_matrix and U_matrix_opt in the following
       !so if they are not stored, determine them now
       IF ( CRPA_NUM_WAN < 1) THEN
-@@ -513,6 +731,7 @@
+@@ -513,6 +727,7 @@
       !using Gaunt coeffiecients and Slater integrals
       LMAX_FOCKAE_STORE=LMAX_FOCKAE
       IF (MIMIC_US) THEN
@@ -1495,7 +1453,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         LMAXMP2=-1
       ELSE
         LMAXMP2=4
-@@ -585,6 +804,7 @@
+@@ -585,6 +800,7 @@
          IF (L2E4W_ALL) THEN
             CRIJKL = TWO_CENTRE_4W
             CALL TWO_CENTRE_4W_WRITE( CRIJKL, WGW, WDES, NWTOT, 'VRijkl' )
@@ -1503,7 +1461,7 @@ diff --git a/src/dmft.F b/src/dmft.F
          ENDIF
  #ifdef VASP_HDF5
          IF (L2E4W_ALL) THEN
-@@ -595,6 +815,14 @@
+@@ -595,6 +811,14 @@
  #endif
          ENDIF
  
@@ -1518,7 +1476,7 @@ diff --git a/src/dmft.F b/src/dmft.F
       !reduce cutoff and compute V using LMAXFOCKE = 4 and LMAXMP2 = -1
       LMAXMP2=-1
       LMAX_FOCKAE=LMAX_FOCKAE_STORE
-@@ -935,6 +1163,7 @@
+@@ -935,6 +1159,7 @@
               OPEN(NEWUNIT=IUNIT,FILE=FILENAME//TRIM(ADJUSTL(EXTENSION)),STATUS='REPLACE')
                !
               ! write out positions of Ri
@@ -1526,7 +1484,7 @@ diff --git a/src/dmft.F b/src/dmft.F
               WRITE( IUNIT ,'(A)')'# File generated by VASP contains Coulomb matrix elements'
               IF( FILENAME(1:1) == 'V' )THEN
                   WRITE( IUNIT ,'(A)')'# V_ijkl = [ij,R|kl,0] '
-@@ -1119,6 +1348,7 @@
+@@ -1119,6 +1344,7 @@
         WDES,W,KPOINTS,LATT_CUR,T_INFO,P,WGW,NB_START,NB_STOP,COMEGA,LMAX,IO,WIJKL,PIJKL)
  
      USE base
@@ -1534,7 +1492,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      USE pseudo
      USE mpimy
      USE mkpoints
-@@ -1175,11 +1405,20 @@
+@@ -1175,11 +1401,20 @@
      GDEF      , ALLOCATABLE :: CRHO14(:,:)    ! one center charge
      GDEF      , ALLOCATABLE :: CRHO23(:,:)    ! one center charge
      GDEF, ALLOCATABLE :: CHAM(:,:,:,:)    ! hamilton matrix
@@ -1556,7 +1514,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      CHARACTER (LEN=16) :: FILENAME_NODE
      ! one-center terms
      TYPE (one_center_handle), POINTER :: H => NULL()
-@@ -1192,11 +1431,20 @@
+@@ -1192,11 +1427,20 @@
      INTEGER :: NQ_
      ! two electron four orbital integrals in a Wannier basis
      PROFILING_START( 'calculate_wijkl_twocentre' )
@@ -1578,7 +1536,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         CALL SET_UP_ONE_CENTER_H(WDES, P, T_INFO, LMAX, H)
      ENDIF
  
-@@ -1273,6 +1521,7 @@
+@@ -1273,6 +1517,7 @@
             ENDIF 
             WRITE(*,*)
         ENDIF
@@ -1586,7 +1544,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
  
  !==========================================================================
-@@ -1296,18 +1545,54 @@
+@@ -1296,18 +1541,54 @@
         IF (NQ>=0) THEN
            CALL SETWDES(WGW, WGWQ, NQ)
            NP =WGWQ%NGVECTOR
@@ -1641,7 +1599,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
         ENDIF
  
-@@ -1363,10 +1648,19 @@
+@@ -1363,10 +1644,19 @@
  !==========================================================================
            IF (NQ>=0) THEN
               CALL SETWDES(WHF%WDES,WDESK4,K4)
@@ -1661,7 +1619,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                      
               !=============================================================
               ! calculation of PIJKL
-@@ -1379,6 +1673,10 @@
+@@ -1379,6 +1669,10 @@
         ENDDO !  k1
  
         IF (NQ>=0) THEN
@@ -1672,7 +1630,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            DO N=1,NGLB*NGLB
               GCHG14(1:NP,N)=GCHG14(1:NP,N)*SQRT((1.0_q/GRIDHF%NPLWV))
            ENDDO
-@@ -1400,6 +1698,9 @@
+@@ -1400,6 +1694,9 @@
                       WPOTH%WPOT(NQ)%RESPONSEFUN(1,1,1), SIZE(WPOTH%WPOT(NQ)%RESPONSEFUN,1), GCHG14(1,1), SIZE(GCHG14,1), &
                       (0.0_q,0.0_q), GCHG23(1,1), SIZE(GCHG23,1) )
               ENDIF
@@ -1682,7 +1640,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            ELSE
               CALL ZCOPY( SIZE(GCHG14,1)*NGLB*NGLB,  GCHG14(1,1), 1, GCHG23(1,1), 1)
               ! multiply with potential factor
-@@ -1426,6 +1727,14 @@
+@@ -1426,6 +1723,14 @@
                    one , CHAM(1,1,1,1), SIZE(CHAM,1)*SIZE(CHAM,2))
               NFLOAT=NFLOAT+8._q*NGLB*NGLB*NGLB*NGLB*H%TOTAL_ENTRIES
            ENDIF
@@ -1697,7 +1655,7 @@ diff --git a/src/dmft.F b/src/dmft.F
            DO N2=1,NGLB
               DO N3=1,NGLB
                  DO N4=1,NGLB
-@@ -1440,7 +1749,11 @@
+@@ -1440,7 +1745,11 @@
               DO R1=1,WDES%NKPTS
                  !CPHASE= EXP(CITPI* (+SUM(WDES%VKPT(:,K1)*WPOS(:,R1)-SUM(WDES%VKPT(:,K4)*WPOS(:,R1)))))
                  !> this phase factor makes much more sense: k1-k4 = q 
@@ -1709,7 +1667,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  
                  DO N1=1,NGLB
                     DO N2=1,NGLB
-@@ -1448,13 +1761,19 @@
+@@ -1448,13 +1757,19 @@
                           DO N4=1,NGLB
                              !IDX = (N4-1) * NGLB**3 + (N3-1) * NGLB**2 + (N2-1) * NGLB + N1
                              IDX = (N1-1) * NGLB**3 + (N2-1) * NGLB**2 + (N3-1) * NGLB + N4
@@ -1729,7 +1687,7 @@ diff --git a/src/dmft.F b/src/dmft.F
         ENDIF
  !==========================================================================
  !       loop over second spin not neccessary, because of symmetry
-@@ -1565,9 +1884,37 @@
+@@ -1565,9 +1880,37 @@
      ENDDO ! spin
  
      IF (NQ>=0) THEN
@@ -1767,7 +1725,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  !==========================================================================
      CALL STOP_TIMING("WIJKL+",IO%IU6,XMLTAG='total')
  
-@@ -1579,6 +1926,7 @@
+@@ -1579,6 +1922,7 @@
      IF (L2E4W_ALL) THEN
         CALLMPI( M_sum_g(WGW%COMM_INTER, TWO_CENTRE_4W, SIZE(TWO_CENTRE_4W) ))
      ENDIF
@@ -1775,7 +1733,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
  
      IF (PRESENT(WIJKL)) THEN
-@@ -1626,6 +1974,320 @@
+@@ -1626,6 +1970,320 @@
  
    END SUBROUTINE CALCULATE_WIJKL_TWOCENTRE
  
@@ -2096,7 +2054,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
  !*********************************************************************
  !
-@@ -2714,7 +3376,7 @@
+@@ -2714,7 +3372,7 @@
  
    SUBROUTINE ONEELECTRON_CHARGE( WHF, H, LATT_CUR, WGW, &
         W1, K1, W4, K4, NB_START, NGLB, NFFT, &
@@ -2105,7 +2063,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
      USE wave_high
      USE constant
-@@ -2742,7 +3404,8 @@
+@@ -2742,7 +3400,8 @@
      COMPLEX(q) :: GWORK( MAX(GRIDHF%MPLWV,WGW%GRID%MPLWV))
      COMPLEX(q) :: CPHASE(GRIDHF%MPLWV)
      GDEF, ALLOCATABLE :: CRHOLM(:), CRHO_TMP(:,:) ! augmentation occupancy matrix
@@ -2115,7 +2073,7 @@ diff --git a/src/dmft.F b/src/dmft.F
  
      ! set the descriptor for wavefunctions at the point k1-k4
      ! the product w*_k4,n4(r) w_k1,n1(r) corresponds to a wavevector q
-@@ -2758,7 +3421,9 @@
+@@ -2758,7 +3417,9 @@
            str(K1) // " " // str(K4) // " " // str(NP) // " " // str(SIZE(GCHG14,1)), __FILE__, __LINE__)
      ENDIF
  
@@ -2126,7 +2084,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
         ALLOCATE(CRHO_TMP(H%TOTAL_ENTRIES,1))
      ENDIF
-@@ -2773,7 +3438,7 @@
+@@ -2773,7 +3434,7 @@
      ! to cure the problem
      CALL SETPHASE(WHF%WDES%VKPT(:,K1)-WHF%WDES%VKPT(:,K4)-WHF%WDES%VKPT(:,NQ), GRIDHF,CPHASE,LPHASE)
      ! set phase factor in fast_aug
@@ -2135,7 +2093,7 @@ diff --git a/src/dmft.F b/src/dmft.F
   
      DO N4=1,NGLB
         NB4_INTO_TOT=N4+NB_START-1
-@@ -2781,7 +3446,13 @@
+@@ -2781,7 +3442,13 @@
         DO N1=1,NGLB
            NB1_INTO_TOT=N1+NB_START-1
            
@@ -2150,7 +2108,7 @@ diff --git a/src/dmft.F b/src/dmft.F
               CALL FOCK_CHARGE_ONE_CENTER_NOINT( W1(N1), W4(N4), GWORK(1), &
                    H, CRHO_TMP, CRHOLM,  SIZE(CRHOLM))
               IF (LPHASE) THEN
-@@ -2802,7 +3473,7 @@
+@@ -2802,7 +3469,7 @@
      ENDDO
      
      ! deallocation
@@ -2159,7 +2117,7 @@ diff --git a/src/dmft.F b/src/dmft.F
      IF (ASSOCIATED(H).AND..NOT.ASSOCIATED(WPOTH)) THEN
         DEALLOCATE(CRHO_TMP)
      ENDIF
-@@ -3356,6 +4027,16 @@
+@@ -3356,6 +4023,16 @@
          ENDDO
       ENDIF 
  
@@ -2176,7 +2134,7 @@ diff --git a/src/dmft.F b/src/dmft.F
       NWLOW=-1
       CALL PROCESS_INCAR(.FALSE., IO%IU0, IO%IU5, 'NWLOW', NWLOW, IERR, WRITEXMLINCAR)
  
-@@ -3548,8 +4229,13 @@
+@@ -3548,8 +4225,13 @@
                  ELSE
                     OPEN(UNIT=99,FILE='VIJKL.'//EXTENSION,STATUS='REPLACE')
                  ENDIF
@@ -2190,7 +2148,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  WRITE( 99 ,'(A,F20.12)')'#  I   J   K   L          RE(V_IJKL)          IM(V_IJKL)'
                  !print all matrix elements into VIJKL
                  DO N4=1,NWTOT
-@@ -3567,7 +4253,9 @@
+@@ -3567,7 +4249,9 @@
                  WRITE(IO%IU6,*)
                  WRITE(IO%IU6,'(" spin components:",2I3)') ISP1,ISP2
                  ! Write WIJKL(I,I,J,J) to OUTCAR
@@ -2201,7 +2159,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_iijj:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_iijj between LOCPROJs:'
-@@ -3587,7 +4275,9 @@
+@@ -3587,7 +4271,9 @@
                     WRITE(IO%IU6,*)
                  ENDDO 
                  ! Write WIJKL(I,J,J,I) to OUTCAR
@@ -2212,7 +2170,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijji:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijji between LOCPROJs:'
-@@ -3607,7 +4297,9 @@
+@@ -3607,7 +4293,9 @@
                     WRITE(IO%IU6,*)
                  ENDDO 
                  ! Write WIJKL(I,J,I,J) to OUTCAR
@@ -2223,7 +2181,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijij:'
                  ELSE IF ( LUSELOCPROJ ) THEN
                     WRITE(IO%IU6,'(/A)') ' bare Coulomb repulsion V_ijij between LOCPROJs:'
-@@ -3628,7 +4320,11 @@
+@@ -3628,7 +4316,11 @@
                  ENDDO 
  
                  ! Write Hubbard Kanamori parameter
@@ -2235,7 +2193,7 @@ diff --git a/src/dmft.F b/src/dmft.F
                  CTMP1 = 0
                  CTMP2 = 0
                  CTMP3 = 0
-@@ -3645,11 +4341,27 @@
+@@ -3645,11 +4337,27 @@
                  IF ( NWTOTSUB > 1 ) THEN
                     CTMP2 = CTMP2/REAL(NWTOTSUB*(NWTOTSUB-1),q)
                     CTMP3 = CTMP3/REAL(NWTOTSUB*(NWTOTSUB-1),q) 
@@ -2287,7 +2245,7 @@ diff --git a/src/ws_coulomb.F b/src/ws_coulomb.F
 new file mode 100644
 --- /dev/null
 +++ b/src/ws_coulomb.F
-@@ -0,0 +1,850 @@
+@@ -0,0 +1,810 @@
 +! Numerical radial primitives for the external Yukawa MIC trial only.
 +! ws_coulomb applies epsilon_r; its caller remains responsible for physical C.
 +module yukawa_radial
@@ -2444,7 +2402,7 @@ new file mode 100644
 +  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 +  implicit none
 +  private
-+  public :: ws_init, ws_get, ws_info, ws_reset, ws_init_pair, ws_get_pair, ws_get_screened
++  public :: ws_init, ws_get, ws_info, ws_reset, ws_init_pair, ws_get_screened
 +  integer, parameter :: dp=real64
 +  real(dp), parameter :: pi=acos(-1.0_dp)
 +  integer(int64), parameter :: memory_limit=536870912_int64 ! 512 MiB per single-cache construction
@@ -2682,9 +2640,7 @@ new file mode 100644
 +  end subroutine
 +
 +  ! Simultaneously cache the unscreened bare kernel and the Yukawa target.
-+  ! The remainder is (target-bare)/epsilon, NOT target/epsilon-bare.
-+  ! The paired remainder remains available for numerical references. Native
-+  ! full-density model projections use ws_get_screened directly, avoiding
++  ! Native full-density model projections use ws_get_screened directly, avoiding
 +  ! cancellation and any residual Coulomb baseline in the screened operator.
 +  subroutine ws_init_pair(a_super,tol,grid_override,kappa,epsilon_r,ierr,message)
 +    real(dp), intent(in) :: a_super(3,3),tol,kappa,epsilon_r
@@ -2781,44 +2737,6 @@ new file mode 100644
 +    pair_ready=.true.
 +    message='WS bare/target pair ready; combined construction peak <= 1 GiB per process'
 +  end subroutine ws_init_pair
-+
-+  subroutine ws_get_pair(qcart,bare,remainder,ierr)
-+    real(dp), intent(in) :: qcart(3)
-+    real(dp), intent(out) :: bare,remainder
-+    integer, intent(out) :: ierr
-+    real(dp) :: phase(3),q2,target
-+    integer(int64) :: modes(3)
-+    integer :: idx(3)
-+
-+    bare=0; remainder=0; ierr=0
-+    if (.not.pair_ready) then
-+      ierr=1; return
-+    endif
-+    ! ws_get checks readiness, finite and commensurate q before any indexing.
-+    call ws_get(qcart,bare,ierr)
-+    if (ierr/=0) return
-+    if (pair_kappa==0) return
-+    phase=matmul(transpose(lattice),qcart)/(2*pi)
-+    modes=nint(phase,kind=int64)
-+    q2=sum(qcart**2)
-+    target=yukawa_short_range_ft(q2,alpha_saved,pair_kappa)
-+    if (.not.any(abs(modes)>=int(shape_saved/2,int64))) then
-+      idx=int(modulo(modes,int(shape_saved,int64)))+1
-+      target=target+real(pair_coefficients(idx(1),idx(2),idx(3)),dp)
-+    endif
-+    remainder=target-bare
-+    if (pair_epsilon/=1.0_dp) then
-+      if (pair_epsilon<1.0_dp) then
-+        if (abs(remainder)>huge(1.0_dp)*pair_epsilon) then
-+          remainder=0; ierr=6; return
-+        endif
-+      endif
-+      remainder=remainder/pair_epsilon
-+    endif
-+    if (.not.ieee_is_finite(remainder)) then
-+      remainder=0; ierr=6
-+    endif
-+  end subroutine ws_get_pair
 +
 +  ! Direct target getter for a full-density projection. In particular a
 +  ! strongly screened value must never be reconstructed by adding a large
@@ -4080,7 +3998,7 @@ new file mode 100644
 +        .NOT.ALL(ieee_is_finite([kappa,epsilon_r,r0,gate_d,soft_length,z0,tol]))) THEN
 +      ierr=1;message='Layered kernel parameters and lattice must be finite';RETURN
 +    ENDIF
-+    IF (model<0.OR.model>6.OR.ANY(mesh<1).OR.mesh(3)/=1.OR.kappa<0.OR.r0<0.OR.epsilon_r<=0.OR. &
++    IF (model<0.OR.model==4.OR.model>6.OR.ANY(mesh<1).OR.mesh(3)/=1.OR.kappa<0.OR.r0<0.OR.epsilon_r<=0.OR. &
 +        tol<=0.OR.tol>1e-2_dp) THEN
 +      ierr=1;message='Invalid layered model, mesh, screening, permittivity or tolerance';RETURN
 +    ENDIF
@@ -4106,7 +4024,7 @@ new file mode 100644
 +        1e-10_dp*MAXVAL(ABS(aprim))) THEN
 +      ierr=1;message='SLAB_WS requires the third lattice vector perpendicular to the in-plane lattice';RETURN
 +    ENDIF
-+    IF ((model==4.OR.model==6).AND.gate_d<=0.5_dp*nn) THEN
++    IF (model==6.AND.gate_d<=0.5_dp*nn) THEN
 +      ierr=1;message='Both gate planes must enclose the entire centered normal integration cell';RETURN
 +    ENDIF
 +    ng=ngrid(1:2)
@@ -4182,7 +4100,7 @@ new file mode 100644
 +    grid_s=ng
 +    first=MIN(alpha_s,1/lz_s)
 +    IF (r0_s>1/first) first=1/r0_s
-+    IF (model_s==4.OR.model_s==6) first=MIN(first,1/d_s)
++    IF (model_s==6) first=MIN(first,1/d_s)
 +    IF (model_s==5.AND.MAX(d_s,ohno_s)>1/first) first=1/MAX(d_s,ohno_s)
 +    CALL panels(first,alpha_s,tl,wl,ierr)
 +    IF (ierr/=0) THEN
@@ -4465,7 +4383,7 @@ new file mode 100644
 +    scale=MAX(alpha_s,qmax,kappa_s,2*pi*REAL(mmax,dp)/lz_s,1/lz_s)
 +    first=1/scale;last=1/alpha_s
 +    IF (r0_s>0) first=MIN(first,r0_s)
-+    IF (model_s==4.OR.model_s==6) first=MIN(first,2*d_s-lz_s)
++    IF (model_s==6) first=MIN(first,2*d_s-lz_s)
 +    IF (model_s==5) THEN
 +      first=MIN(first,d_s)
 +      IF (ohno_s>0) first=MIN(first,ohno_s)
@@ -4535,7 +4453,7 @@ new file mode 100644
 +      RETURN
 +    ENDIF
 +    ! DUAL_GATE_SHEET reuses the gate images, then adds the free-sheet term below.
-+    IF (model_s==4.OR.model_s==6) THEN
++    IF (model_s==6) THEN
 +      td=t*d_s;dg=d_s/lz_s
 +      IF (td<0.8_dp) THEN
 +        lim=CEILING(4*td*tailcut/pi)
