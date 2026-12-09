@@ -42,7 +42,7 @@ interaction regime. General transition-density matrix elements also describe
 exchange and orbital-changing processes. VASP's index and file conventions
 are given in the [VRijkl documentation](https://vasp.at/wiki/VRijkl).
 
-The patch provides four tools for constructing these models:
+The patch provides five tools for constructing these models:
 
 1. **Band-compact SCDM:** make the initial Wannier projection affordable in a
    large-band calculation.
@@ -53,6 +53,9 @@ The patch provides four tools for constructing these models:
 4. **Isolated-slab response (`CHI_TRUNCATION`):** compute the static RPA
    screening of a single slab with `ALGO=CHI`, the reference from which the
    polarizable-sheet length is calibrated.
+5. **Pair densities across two cells (`WINT_PAIR_OFFSETS`):** extend the
+   projected interaction to matrix elements whose pair densities join
+   orbitals in neighboring cells, from the same wavefunctions and k mesh.
 
 The Wannier basis fixes the orbital charge distributions. The kernel specifies
 their physical interaction, and the finite integration domain determines its
@@ -461,17 +464,18 @@ The planar Gaussian factor is integrated over the WS window. The normal
 matrix elements reduce to one-dimensional moments, with corresponding
 representations for the induced sheet and gate-image contributions. This
 retains the orbital thickness and treats the singularity analytically in
-the normal integration. The regular gate-sheet cross term of Section 4.7
+the normal integration. The regular gate-sheet cross term of Section 4.5
 uses a Hankel representation instead.
 
 ##### Positioning the layer, sheet and gates
 
 `WINT_Z0` is an absolute Cartesian coordinate along the declared normal, in Å.
 For bare and Yukawa it centers the numerical density interval. For `RK_SHEET`
-it also places the polarizable sheet, and for `DUAL_GATE` it places the midpoint
-between the plates. For `DUAL_GATE_SHEET` it places both the plate midpoint and
-the sheet. The layer's geometric center gives an initial estimate;
-the effective sheet and gate positions are physical model choices.
+it also places the polarizable sheet. For `DUAL_GATE_SHEET` it also places the
+midpoint between the plates, where the optional sheet lies; for
+`DUAL_GATE_RADIAL` it only centers the interval. The layer's geometric center
+gives an initial estimate; the effective sheet and gate positions are physical
+model choices.
 
 Choose $`I`$ with both endpoints in vacuum and the significant charge tails
 inside it. A layer crossing the periodic coordinate origin should first be
@@ -499,7 +503,7 @@ Choose the representation from the physical operator and charge geometry:
 | Finite domain | Full three-dimensional BvK WS cell in the relative coordinate | In-plane BvK WS window; each density occupies the normal interval $`I`$ |
 | Normal electrostatics | Translation-invariant relative-coordinate kernel | Open or gate-bounded Green function retaining both heights |
 | Fourier operator | Scalar at each three-dimensional momentum | Matrix in normal Fourier indices at each planar momentum |
-| Implemented models | Bare Coulomb, Yukawa | Bare Coulomb, Yukawa, finite-height RK, `RK2D`, full and radial dual gate, dual gate with a sheet |
+| Implemented models | Bare Coulomb, Yukawa | Bare Coulomb, Yukawa, finite-height RK, `RK2D`, dual gate with optional sheet (`DUAL_GATE_SHEET`), radial dual gate (`DUAL_GATE_RADIAL`) |
 | Lattice geometry | General three-dimensional metric | Perpendicular third vector and one normal k point; oblique in-plane cells supported |
 | Reference plane | No independent height reference | Density-interval center; also the sheet position or gate midpoint when applicable |
 | Typical use | Bulk interactions or a localized layer with a suitable normal cutoff | Layer-resolved environmental screening and a matching finite-height reference |
@@ -559,9 +563,9 @@ WINT_Z0 = 0.0
 
 Set the reference coordinate from the actual structure. Screened calculations
 then select the desired kernel and its parameters from Section 4 while
-keeping the finalized Wannier basis fixed. The full `DUAL_GATE` and
-`DUAL_GATE_SHEET` integrations require both plates to enclose the complete
-interval, giving $`d>L_z/2`$.
+keeping the finalized Wannier basis fixed. The `DUAL_GATE_SHEET` integration
+requires both plates to enclose the complete interval, giving $`d>L_z/2`$;
+`DUAL_GATE_RADIAL` only requires $`d>0`$.
 
 
 <a id="en-kernels"></a>
@@ -615,8 +619,10 @@ bandwidth and the balance between onsite and off-center terms.
 The choice of kernel expresses the physical response to be retained:
 Yukawa describes homogeneous local screening, the Rytova–Keldysh models
 describe polarization concentrated in a sheet, and the dual-gate Green
-function describes induced charge on two grounded metal plates. The
-gated-sheet Green function couples the last two responses. The WS
+function describes induced charge on two grounded metal plates. With a
+polarizable sheet at the plate midplane, the same Green function couples the
+last two responses; the midplane image series of the plates, evaluated at the
+three-dimensional charge separation, gives a radial gate model. The WS
 construction in Section 3 supplies their finite-domain representation;
 each kernel specifies the electrostatic environment within that domain.
 
@@ -625,33 +631,38 @@ the environment and electronic processes eliminated from the target model.
 The retained low-energy processes are then treated by the fRG flow. This
 separation is the partial-screening principle of low-energy model
 construction [14](#references--参考文献). The dielectric parameter $`\epsilon`$
-is the relative permittivity, while $`\epsilon_0`$ is the vacuum permittivity.
-Screening lengths set physical scales in the model; FFT parameters control
-numerical resolution.
+(`WINT_EPSILON`, default 1) is the relative permittivity, while $`\epsilon_0`$
+is the vacuum permittivity. Screening lengths set physical scales in the
+model; FFT parameters control numerical resolution.
 
-#### 4.1 Coulomb repulsion in vacuum
+#### 4.1 Coulomb repulsion in vacuum and in a uniform background
 
 ```math
 K_0(\mathbf r,\mathbf r')=\frac{C}{|\mathbf r-\mathbf r'|},
 \qquad C=\frac{e^2}{4\pi\epsilon_0}.
 ```
 
-The bare kernel provides the vacuum reference. A more concentrated
+The bare kernel provides the vacuum reference. A uniform background
+permittivity divides it by $`\epsilon`$. A more concentrated
 normalized orbital generally has a larger electrostatic self-interaction,
 which sets the onsite scale. Well-separated localized densities approach
 the point-charge $`C/R`$ law away from finite-domain boundaries, with $`R`$
 denoting their center separation. The electronic-structure calculation determines the Wannier charge clouds;
-dielectric screening enters through the choice of interaction kernel.
+screening that varies with distance or position enters through the choice of
+interaction kernel.
 
 | Keyword | Meaning |
 |---|---|
 | `WINT_KERNEL=BARE` | Explicit full-PAW bare projection |
 | `WINT_BOUNDARY` | `BVK_WS` by default, or `SLAB_WS` |
 | `WINT_Z0` | Required only with `SLAB_WS`; sets its numerical interval |
+| `WINT_EPSILON` | Uniform background relative permittivity, default 1; finite and positive |
 
-For explicit `BARE`, omit `WINT_EPS` and the screening lengths. Use the same
-`SLAB_WS` domain and $`z_0`$ when it serves as the finite-height reference for the
-layered screened models.
+For explicit `BARE`, `WINT_EPSILON` places the charges in a uniform background,
+giving $`K_0/\epsilon`$; the screening lengths `WINT_KAPPA`, `WINT_R0`,
+`WINT_GATE_D` and `WINT_OHNO_A` are rejected. Use the same `SLAB_WS` domain,
+$`z_0`$ and `WINT_EPSILON` when it serves as the finite-height reference for
+the layered screened models.
 
 #### 4.2 Homogeneous screening: the Yukawa interaction
 
@@ -679,13 +690,13 @@ boundary conditions, as described below.
 |---|---|
 | `WINT_KERNEL=YUKAWA` | Exponentially screened radial interaction |
 | `WINT_KAPPA` | Required inverse screening length, Å⁻¹; finite and nonnegative |
-| `WINT_EPS` | Homogeneous relative permittivity, default 1; finite and positive |
+| `WINT_EPSILON` | Homogeneous relative permittivity, default 1; finite and positive |
 | `WINT_BOUNDARY` | `BVK_WS` or `SLAB_WS`; the latter also requires `WINT_Z0` |
 
-At $`\kappa=0`$ the kernel becomes $`K_0/\epsilon`$ on the same domain, recovering
-explicit `BARE` when $`\epsilon=1`$. As $`\kappa`$ increases, shorter length scales
-contribute more strongly relative to the distant interaction and require
-adequate density resolution.
+At $`\kappa=0`$ the kernel becomes $`K_0/\epsilon`$ on the same domain, the
+kernel of explicit `BARE` with the same `WINT_EPSILON`. As $`\kappa`$
+increases, shorter length scales contribute more strongly relative to the
+distant interaction and require adequate density resolution.
 
 #### 4.3 Screening by a polarizable sheet with finite-height charges
 
@@ -698,8 +709,8 @@ Wannier charge clouds retain their finite height distributions.
 Place the sheet at $`z_0`$ and define $`r_0`$ through the following Poisson problem:
 
 ```math
-\left[-\partial_z^2+q^2+2r_0q^2\delta(z-z_0)\right]
-G_s(q;z,z')=\frac{4\pi C}{\epsilon}\delta(z-z').
+\left\{\epsilon\left[-\partial_z^2+q^2\right]+2r_0q^2\delta(z-z_0)\right\}
+G_s(q;z,z')=4\pi C\,\delta(z-z').
 ```
 
 Solving it with a decaying free-space solution on either side gives
@@ -707,7 +718,7 @@ Solving it with a decaying free-space solution on either side gives
 ```math
 G_s(q;z,z')=\frac{2\pi C}{\epsilon q}
 \left[e^{-q|z-z'|}
--\frac{r_0q}{1+r_0q}
+-\frac{r_0q}{\epsilon+r_0q}
  e^{-q(|z-z_0|+|z'-z_0|)}\right],\qquad q>0.
 ```
 
@@ -715,7 +726,7 @@ The first term is the background Coulomb field; the second is generated by
 induced sheet charge. Continuity of the potential and the derivative jump
 
 ```math
-\partial_zG_s(z_0^+,z')-\partial_zG_s(z_0^-,z')
+\epsilon\left[\partial_zG_s(z_0^+,z')-\partial_zG_s(z_0^-,z')\right]
 =2r_0q^2G_s(z_0,z'),\qquad z'\ne z_0.
 ```
 
@@ -725,7 +736,7 @@ reduces to the Rytova–Keldysh interaction derived by
 [Cudazzo, Tokatly and Rubio (2011)](https://doi.org/10.1103/PhysRevB.84.085406)
 and based on the earlier work of Rytova and Keldysh [7–9](#references--参考文献).
 
-On the sheet, the factor $`r_0q/(1+r_0q)`$ increasingly suppresses
+On the sheet, the factor $`r_0q/(\epsilon+r_0q)`$ increasingly suppresses
 short-wavelength fields. At finite height, the exponential weights the
 induced response by each charge's distance from the sheet. For two charges
 on the same side and away from the sheet, the relative correction vanishes
@@ -739,18 +750,17 @@ material as one ideal plane within a uniform background dielectric.
 |---|---|
 | `WINT_KERNEL=RK_SHEET` | Finite-height ideal polarizable-sheet Green function |
 | `WINT_BOUNDARY=SLAB_WS` | Required boundary representation |
-| `WINT_R0` | Required sheet screening length in the background, $`r_0=2\pi\chi_{2D}/\epsilon`$, Å; finite and nonnegative |
+| `WINT_R0` | Required screening length of the sheet in vacuum, $`r_0=2\pi\chi_{2D}`$, Å; finite and nonnegative |
 | `WINT_Z0` | Required sheet position and integration-interval center, Å |
-| `WINT_EPS` | Uniform background relative permittivity, default 1; finite and positive |
+| `WINT_EPSILON` | Uniform background relative permittivity, default 1; finite and positive |
 
 The displayed equation fixes the convention: `WINT_R0` is the screening length
-of the sheet inside the background, $`r_0=2\pi\chi_{2D}/\epsilon`$, where
-$`\chi_{2D}`$ is the two-dimensional polarizability of the sheet, a length. For
-both charges on the sheet the kernel is
-$`2\pi C/[q(\epsilon+2\pi\chi_{2D}q)]`$. The screening length quoted for a layer
-in vacuum, $`r_0^{\rm vac}=2\pi\chi_{2D}`$, enters as
-`WINT_R0` $`=r_0^{\rm vac}/\epsilon`$. At $`r_0=0`$ the sheet response vanishes,
-leaving the finite-height $`K_0/\epsilon`$ interaction.
+of the sheet in vacuum, $`r_0=2\pi\chi_{2D}`$, where $`\chi_{2D}`$ is the
+two-dimensional polarizability of the sheet, a length. It is a property of the
+material; the background enters only through `WINT_EPSILON`. For both charges
+on the sheet the kernel is $`2\pi C/[q(\epsilon+r_0q)]`$. At $`r_0=0`$ the
+sheet response vanishes, leaving the finite-height $`K_0/\epsilon`$
+interaction, the `SLAB_WS` `BARE` kernel with the same `WINT_EPSILON`.
 
 #### 4.4 The strict two-dimensional Rytova–Keldysh interaction
 
@@ -759,9 +769,9 @@ scales, integrate each pair density over height and place the resulting
 planar distribution on the sheet:
 
 ```math
-G_{2D}(q)=\frac{2\pi C}{\epsilon q(1+r_0q)},\qquad
-K_{2D}(\rho)=\frac{\pi C}{2\epsilon r_0}
-\left[H_0(\rho/r_0)-Y_0(\rho/r_0)\right],
+G_{2D}(q)=\frac{2\pi C}{q(\epsilon+r_0q)},\qquad
+K_{2D}(\rho)=\frac{\pi C}{2r_0}
+\left[H_0(\epsilon\rho/r_0)-Y_0(\epsilon\rho/r_0)\right],
 ```
 
 ```math
@@ -774,9 +784,9 @@ Bessel function of the second kind $`Y_0`$, with the asymptotic behavior
 ```math
 K_{2D}(\rho)\simeq
 \begin{cases}
-\displaystyle\frac{C}{\epsilon r_0}
-\left[\ln\left(\frac{2r_0}{\rho}\right)-\gamma\right],&\rho\ll r_0,\\[6pt]
-\displaystyle\frac{C}{\epsilon\rho},&\rho\gg r_0.
+\displaystyle\frac{C}{r_0}
+\left[\ln\left(\frac{2r_0}{\epsilon\rho}\right)-\gamma\right],&\rho\ll r_0/\epsilon,\\[6pt]
+\displaystyle\frac{C}{\epsilon\rho},&\rho\gg r_0/\epsilon.
 \end{cases}
 ```
 
@@ -792,23 +802,24 @@ scale of the chosen orbitals.
 |---|---|
 | `WINT_KERNEL=RK2D` | RK operator acting on height-integrated pair densities |
 | `WINT_BOUNDARY=SLAB_WS` | Required in-plane finite-domain representation |
-| `WINT_R0` | Required screening length, Å; finite and nonnegative; same convention as `RK_SHEET` |
-| `WINT_EPS` | Background relative permittivity, default 1; finite and positive |
+| `WINT_R0` | Required vacuum screening length, Å; finite and nonnegative; same convention as `RK_SHEET` |
+| `WINT_EPSILON` | Background relative permittivity, default 1; finite and positive |
 | `WINT_Z0` | Omit: the normal coordinate has been integrated out |
 
 At $`r_0=0`$, the limiting kernel is the planar $`C/(\epsilon\rho)`$ interaction.
-Recovering finite-height `BARE` additionally requires retaining the normal
-density coordinates. The two-dimensional label refers to the charges and
-polarization; their electric field propagates in three dimensions.
+Recovering finite-height `BARE` with the same `WINT_EPSILON` additionally
+requires retaining the normal density coordinates. The two-dimensional label
+refers to the charges and polarization; their electric field propagates in
+three dimensions.
 
-#### 4.5 Screening by two grounded metal plates
+#### 4.5 Two grounded metal plates with an optional midplane sheet
 
 Gates screen through induced surface charge. With two perfect plates at
 $`z=z_0-d`$ and $`z=z_0+d`$, define $`x=z-z_0`$. The appropriate electrostatic problem is
 
 ```math
-(-\partial_x^2+q^2)G_g(q;x,x')
-=\frac{4\pi C}{\epsilon}\delta(x-x'),
+\epsilon\left[-\partial_x^2+q^2\right]G_g(q;x,x')
+=4\pi C\,\delta(x-x'),
 \qquad G_g(q;\pm d,x')=0.
 ```
 
@@ -849,58 +860,15 @@ contains all transverse modes and the two charge heights. It therefore
 captures both the spatial decay and the changing response as charges
 approach either plate.
 
-| Keyword | Meaning |
-|---|---|
-| `WINT_KERNEL=DUAL_GATE` | Two grounded plates, retaining both charge heights |
-| `WINT_BOUNDARY=SLAB_WS` | Required boundary representation |
-| `WINT_GATE_D` | Required midpoint-to-each-plate distance $`d`$ in Å; plate spacing is $`2d`$ |
-| `WINT_Z0` | Required plate midpoint and integration-interval center, Å |
-| `WINT_EPS` | Homogeneous spacer relative permittivity, default 1; finite and positive |
-
-The current implementation places the entire density interval between the
-plates, requiring $`d>L_z/2`$. This condition follows from the integration
-domain used here. At large $`d`$, the operator approaches finite-height
-$`K_0/\epsilon`$. The Green function enters each two-electron integral with the
-normalization shown above; the many-body Hamiltonian supplies the factor
-1/2 for pair counting. The one-electron image potential contributes separately
-to the hopping and onsite Hamiltonian.
-
-#### 4.6 Radial extension of the midplane gate interaction
-
-For charges in the midplane, each successive image lies a distance $`L=2d`$ farther along the normal and has opposite sign to the previous image. Equation (29) of Throckmorton and Vafek gives the resulting midplane interaction. A radial extension evaluates this profile at the three-dimensional separation $`s=|\mathbf r-\mathbf r'|`$. An optional Ohno length $`a`$ softens its short-range part. Together these choices give
-
-```math
-K_a(s)=\frac{C}{\epsilon}\sum_{j=-\infty}^{\infty}
-\frac{(-1)^j}{\sqrt{s^2+a^2+j^2 L^2}}
-=\frac{4C}{\epsilon L}\sum_{n=0}^{\infty}
-K_0\left(\frac{(2n+1)\pi}{L}\sqrt{s^2+a^2}\right).
-```
-
-At $`a=0`$ the two gate models coincide for midplane point charges. Away from that plane the radial extension retains the relative height of the charges. Translating both charges together leaves their radial interaction unchanged, whereas in the full plate Green function their distances to the metal surfaces enter separately. The patch integrates both kernels against the same three-dimensional PAW transition densities in the same slab domain.
-
-A positive $`a`$ gives a finite point interaction at coincidence. Fischer et al. specify $`a=C/(\epsilon U_{\rm reg})`$ in their Ohno model. For an ideal pair of plates, match the $`K_0`$ argument in their published Eq. (12) by setting its denominator $`\xi=L=2d`$. The projected onsite energy also depends on the Wannier density. [Image series, Eq. (29)](https://doi.org/10.1103/PhysRevB.86.115447) · [Fischer et al., supplementary Eqs. (11)–(13)](https://journals.aps.org/prx/supplemental/10.1103/gfzx-rrcr/supplementary.pdf)
-
-The `dual-gate-bare` and `dual-gate` options in RESPACK use the same continuous radial profiles before finite-cell integration. Its gate parameter is the total plate spacing. [Independent RESPACK implementation](https://gitlab.com/jonas_reimann/respack/-/blob/549c15c8793290003f9f94ad0581e6741b9edd92/src/calc_int/m_coulomb_kernel.f90)
-
-| Input | Meaning |
-|---|---|
-| `WINT_KERNEL=DUAL_GATE_RADIAL` | Midplane gate profile at full relative distance |
-| `WINT_BOUNDARY=SLAB_WS`, `WINT_Z0` | Same planar WS domain and normal density interval as the full gate calculation. Here `WINT_Z0` sets the interval center. |
-| `WINT_GATE_D` | Positive midpoint-to-each-plate distance $`d`$ in Å; plate spacing is $`2d`$ |
-| `WINT_OHNO_A` | Nonnegative softening length $`a`$ in Å, default 0. It is a fixed length that `WINT_EPS` does not rescale: at fixed $`U_{\rm reg}`$, $`a=C/(\epsilon U_{\rm reg})`$ changes with $`\epsilon`$. Only the radial gate reads this tag. |
-| `WINT_EPS` | Uniform relative permittivity, default 1 |
-
-#### 4.7 Two grounded plates enclosing a polarizable sheet
-
 In a gated two-dimensional insulator the plates and the material respond to
 each other. Charge induced in the sheet has images in the metal, and the
-plate charges in turn polarize the sheet. The gate and sheet corrections of
-Sections 4.3 and 4.5 therefore do not add. With the plates at $`x=\pm d`$,
-$`x=z-z_0`$, and the sheet at $`x=0`$, the coupled problem is
+plate charges in turn polarize the sheet. The sheet correction of Section 4.3
+and the plate response above therefore do not add. With the plates at
+$`x=\pm d`$, $`x=z-z_0`$, and the sheet at $`x=0`$, the coupled problem is
 
 ```math
-\left[-\partial_x^2+q^2+2r_0q^2\delta(x)\right]W(q;x,x')
-=\frac{4\pi C}{\epsilon}\delta(x-x'),
+\left\{\epsilon\left[-\partial_x^2+q^2\right]+2r_0q^2\delta(x)\right\}W(q;x,x')
+=4\pi C\,\delta(x-x'),
 \qquad W(q;\pm d,x')=0.
 ```
 
@@ -909,16 +877,16 @@ Its solution is the plate Green function minus a rank-one sheet term,
 ```math
 W(q;x,x')=G_g(q;x,x')
 -\frac{2\pi Cr_0}{\epsilon}
-\frac{\sinh[q(d-|x|)]\,\sinh[q(d-|x'|)]}{\cosh^2(qd)\,[1+r_0q\tanh(qd)]},
+\frac{\sinh[q(d-|x|)]\,\sinh[q(d-|x'|)]}{\cosh^2(qd)\,[\epsilon+r_0q\tanh(qd)]},
 ```
 
 ```math
-W(q;0,0)=\frac{2\pi C}{\epsilon\,[q\coth(qd)+r_0q^2]}.
+W(q;0,0)=\frac{2\pi C}{\epsilon q\coth(qd)+r_0q^2}.
 ```
 
 The plates make the potential vanish at $`x=\pm d`$, and the sheet term obeys
 the derivative jump of Section 4.3 at $`x=0`$. Setting $`r_0=0`$ recovers
-`DUAL_GATE`; letting $`d\to\infty`$ recovers `RK_SHEET`. As $`q\to0`$ the
+$`G_g`$; letting $`d\to\infty`$ recovers `RK_SHEET`. As $`q\to0`$ the
 insulating sheet leaves the plate value $`G_g(0)`$ unchanged. The finite WS
 window samples all wavelengths, so its zero Fourier coefficient still changes.
 For unequal plates and dielectrics on either side, this electrostatic problem
@@ -926,11 +894,11 @@ is solved in Section IV of
 [Gorbar et al. (2024)](https://doi.org/10.1103/PhysRevB.109.165145).
 
 The operator applies the planar WS window to this coupled Green function.
-The patch evaluates it as
+For $`r_0>0`$ the patch evaluates it as
 
 ```math
 W=G_g+\Delta G_s+X,\qquad
-\Delta G_s=-\frac{2\pi Cr_0}{\epsilon}\frac{e^{-q(|x|+|x'|)}}{1+r_0q}.
+\Delta G_s=-\frac{2\pi Cr_0}{\epsilon}\frac{e^{-q(|x|+|x'|)}}{\epsilon+r_0q}.
 ```
 
 $`\Delta G_s`$ is the induced term of `RK_SHEET`. The terms $`G_g`$ and $`\Delta G_s`$ contain
@@ -945,25 +913,58 @@ singular-value fraction. The WS window is linear, so the three parts sum to
 the windowed coupled Green function. Screening an already truncated bare
 operator would define a different interaction.
 
-For charges near the sheet and $`|\boldsymbol\rho|,r_0\ll d`$, the cross
-term approaches the constant $`Cr_0\ln2/(\epsilon d^2)`$. This adds to the
+For charges near the sheet and $`|\boldsymbol\rho|,r_0/\epsilon\ll d`$, the cross
+term approaches the constant $`Cr_0\ln2/(\epsilon^2d^2)`$. This adds to the
 $`-C\ln2/(\epsilon d)`$ plate shift of a unit point charge, and it cancels for
 transition densities without net charge.
 
 | Keyword | Meaning |
 |---|---|
-| `WINT_KERNEL=DUAL_GATE_SHEET` | Two grounded plates with a polarizable sheet at their midplane, retaining both charge heights |
+| `WINT_KERNEL=DUAL_GATE_SHEET` | Two grounded plates, optionally with a polarizable sheet at their midplane, retaining both charge heights |
 | `WINT_BOUNDARY=SLAB_WS` | Required boundary representation |
-| `WINT_GATE_D` | Required midpoint-to-each-plate distance $`d`$ in Å; requires $`d>L_z/2`$ |
-| `WINT_R0` | Required sheet screening length in Å, finite and nonnegative; same convention as `RK_SHEET` |
+| `WINT_GATE_D` | Required midpoint-to-each-plate distance $`d`$ in Å; plate spacing is $`2d`$; requires $`d>L_z/2`$ |
+| `WINT_R0` | Required vacuum screening length of the sheet in Å, finite and nonnegative; 0 gives the bare plates; same convention as `RK_SHEET` |
 | `WINT_Z0` | Required plate midpoint, sheet position and interval center, Å |
-| `WINT_EPS` | Uniform background relative permittivity, default 1; finite and positive |
+| `WINT_EPSILON` | Uniform background relative permittivity, default 1; finite and positive |
 
-With `WINT_R0=0` the selector reproduces `DUAL_GATE` exactly. It describes
-symmetric plates, one sheet at their midplane, a uniform background and the
-static response $`\Lambda(q)=r_0q^2`$. Unequal plate distances, several
-sheets, layered dielectrics and a general $`\Lambda(q)`$ require their own
-Green functions.
+The current implementation places the entire density interval between the
+plates, requiring $`d>L_z/2`$. This condition follows from the integration
+domain used here. With `WINT_R0=0` the sheet and cross terms vanish and only
+the plates screen. At large $`d`$, the operator approaches `RK_SHEET`; with
+$`r_0=0`$ it approaches finite-height $`K_0/\epsilon`$, the `BARE` kernel with
+the same `WINT_EPSILON`. The Green function enters each two-electron integral
+with the normalization shown above; the many-body Hamiltonian supplies the
+factor 1/2 for pair counting. The one-electron image potential contributes
+separately to the hopping and onsite Hamiltonian. The selector describes
+symmetric plates, at most one sheet at their midplane, a uniform background
+and the static response $`\Lambda(q)=r_0q^2`$. Unequal plate distances,
+several sheets, layered dielectrics and a general $`\Lambda(q)`$ require their
+own Green functions.
+
+#### 4.6 Radial extension of the midplane gate interaction
+
+For charges in the midplane, each successive image lies a distance $`L=2d`$ farther along the normal and has opposite sign to the previous image. Equation (29) of Throckmorton and Vafek gives the resulting midplane interaction. A radial extension evaluates this profile at the three-dimensional separation $`s=|\mathbf r-\mathbf r'|`$. An optional Ohno length $`a`$ softens its short-range part. Together these choices give
+
+```math
+K_a(s)=\frac{C}{\epsilon}\sum_{j=-\infty}^{\infty}
+\frac{(-1)^j}{\sqrt{s^2+a^2+j^2 L^2}}
+=\frac{4C}{\epsilon L}\sum_{n=0}^{\infty}
+K_0\left(\frac{(2n+1)\pi}{L}\sqrt{s^2+a^2}\right).
+```
+
+At $`a=0`$ the radial profile and the plate Green function of Section 4.5 without a sheet coincide for midplane point charges. Away from that plane the radial extension retains the relative height of the charges. Translating both charges together leaves their radial interaction unchanged, whereas in the full plate Green function their distances to the metal surfaces enter separately. The patch integrates both kernels against the same three-dimensional PAW transition densities in the same slab domain.
+
+A positive $`a`$ gives a finite point interaction at coincidence. Fischer et al. specify $`a=C/(\epsilon U_{\rm reg})`$ in their Ohno model. For an ideal pair of plates, match the $`K_0`$ argument in their published Eq. (12) by setting its denominator $`\xi=L=2d`$. The projected onsite energy also depends on the Wannier density. [Image series, Eq. (29)](https://doi.org/10.1103/PhysRevB.86.115447) · [Fischer et al., supplementary Eqs. (11)–(13)](https://journals.aps.org/prx/supplemental/10.1103/gfzx-rrcr/supplementary.pdf)
+
+The `dual-gate-bare` and `dual-gate` options in RESPACK use the same continuous radial profiles before finite-cell integration. Its gate parameter is the total plate spacing. [Independent RESPACK implementation](https://gitlab.com/jonas_reimann/respack/-/blob/549c15c8793290003f9f94ad0581e6741b9edd92/src/calc_int/m_coulomb_kernel.f90)
+
+| Input | Meaning |
+|---|---|
+| `WINT_KERNEL=DUAL_GATE_RADIAL` | Midplane gate profile at full relative distance |
+| `WINT_BOUNDARY=SLAB_WS`, `WINT_Z0` | Same planar WS domain and normal density interval as `DUAL_GATE_SHEET`. Here `WINT_Z0` sets the interval center. |
+| `WINT_GATE_D` | Positive midpoint-to-each-plate distance $`d`$ in Å; plate spacing is $`2d`$ |
+| `WINT_OHNO_A` | Nonnegative softening length $`a`$ in Å, default 0. It is a fixed length that `WINT_EPSILON` does not rescale: at fixed $`U_{\rm reg}`$, $`a=C/(\epsilon U_{\rm reg})`$ changes with $`\epsilon`$. Only the radial gate reads this tag. |
+| `WINT_EPSILON` | Uniform background relative permittivity, default 1; finite and positive |
 
 <a id="en-use"></a>
 
@@ -1011,14 +1012,16 @@ reference plane at Cartesian $`z=0`$, adds:
 ALGO = 2E4WA
 HFRCUT = -2
 NCORE = 1
-WINT_KERNEL = DUAL_GATE
+WINT_KERNEL = DUAL_GATE_SHEET
 WINT_BOUNDARY = SLAB_WS
 WINT_Z0 = 0.0
 WINT_GATE_D = 100.0
+WINT_R0 = 0.0
 ```
 
 Set the reference plane from the actual structure. In this example, each
-gate lies 100 Å, or 10 nm, from that plane. Keep the Wannier basis and PAW
+gate lies 100 Å, or 10 nm, from that plane; `WINT_R0 = 0.0` places no sheet
+between the plates. Keep the Wannier basis and PAW
 datasets fixed when comparing kernels. VASP writes VIJKL and VRijkl using
 its native index conventions and records model parameters in the file
 headers and OUTCAR. Use these interactions with the one-electron SAWF
@@ -1026,9 +1029,9 @@ Hamiltonian of the same Wannier basis.
 
 The scalar $`\epsilon`$ assumes a homogeneous isotropic medium; an anisotropic
 substrate or multilayer device calls for a suitable effective model or a
-more general Poisson Green function. `DUAL_GATE_SHEET` solves the coupled
-problem for symmetric plates and one midplane sheet in a uniform background;
-other device geometries require their own Green function.
+more general Poisson Green function. `DUAL_GATE_SHEET` solves the problem
+for symmetric plates, with or without one midplane sheet, in a uniform
+background; other device geometries require their own Green function.
 
 <a id="en-convergence"></a>
 
@@ -1043,9 +1046,9 @@ other device geometries require their own Green function.
 - **Spatial range:** enlarge the BvK k mesh to increase the WS interaction range.
 - **Kernel resolution:** refine `WS_NGRID` at fixed range. `WS_TOL` sets the internal
   construction and quadrature tolerance; convergence of the resulting matrix
-  elements determines their numerical accuracy. For `DUAL_GATE_SHEET` it also
-  sets the cross-term momentum cutoff and singular-value truncation, and the
-  same plane grid resolves the $`J_0`$ planes.
+  elements determines their numerical accuracy. For `DUAL_GATE_SHEET` with
+  $`r_0>0`$ it also sets the cross-term momentum cutoff and singular-value
+  truncation, and the same plane grid resolves the $`J_0`$ planes.
 - **Density resolution:** converge `VCUTOFF` together with `NGX`/`NGY`/`NGZ`. Short-range
   and onsite interactions probe high-momentum density components. Raising
   `VCUTOFF` alone can encounter a density-grid ceiling.
@@ -1069,9 +1072,8 @@ The polarizable-sheet models of Section 4 require a screening length for the
 material. One way to determine it is to compute the static RPA screening of an
 untwisted reference slab and fit the sheet model to it
 [Qiu, da Jornada and Louie](https://doi.org/10.1103/PhysRevB.93.235435). The
-slab is computed in vacuum, so the fitted length is $`r_0^{\rm vac}`$; for a
-background `WINT_EPS` $`=\epsilon`$ the input is
-`WINT_R0` $`=r_0^{\rm vac}/\epsilon`$ (Section 4.3). In a
+slab is computed in vacuum, so the fitted length is the vacuum screening
+length $`r_0`$ that `WINT_R0` takes (Section 4.3). In a
 supercell, `ALGO=CHI` builds the dielectric matrix from the periodic Coulomb
 kernel $`4\pi C/|\mathbf q+\mathbf G|^2`$. The replicas of the slab along the
 normal then polarize one another, and at small in-plane momentum the screened
@@ -1212,16 +1214,14 @@ with `KPAR` > 1 repeats the whole q loop; keep `KPAR = 1`.
 
 The implementation was validated on a two-atom monolayer with spin–orbit
 coupling in an oblique, buckled cell without symmetry. Eight spinor Wannier
-functions sit on four inequivalent centers, and the k mesh is 3×3×1. All seven
-kernels were run with `SLAB_WS`, and `BARE` and `YUKAWA` with `BVK_WS`. Shifting the home cell of each
+functions sit on four inequivalent centers, and the k mesh is 3×3×1. Every
+kernel was run with `SLAB_WS`, and `BARE` and `YUKAWA` with `BVK_WS`. Shifting the home cell of each
 Wannier function through a phase in WANPROJ and recomputing VRijkl reproduces the
 corresponding blocks of `VRDijkl` to the printed precision of 10⁻¹⁰ eV, for three
 sets of shifts that include both lattice directions and negative translations.
 The blocks satisfy the exchange and complex-conjugation symmetries of the
 definition above, and the bare-kernel Gram matrix of the displaced pair
-densities is positive semidefinite at every q. Without the tag, VRijkl, VIJKL
-and the numerical content of OUTCAR are byte-identical to the previous release
-for `vasp_std` and `vasp_ncl`.
+densities is positive semidefinite at every q.
 
 <a id="en-install"></a>
 
@@ -1276,12 +1276,13 @@ D_{mn}(\mathbf R)=\mathcal B_K[|w_{m0}|^2,|w_{n\mathbf R}|^2].
 
 轨道的大小与内部结构决定 onsite 排斥，off-center 矩阵元则描述轨道间相互作用的空间衰减。将这些能量尺度与带宽比较，可以判断模型所处的相互作用区间。一般的跃迁密度矩阵元还描述交换和轨道变化过程。VASP 的指标及文件约定见 [VRijkl 说明](https://vasp.at/wiki/VRijkl)。
 
-本补丁为模型构造提供四项功能：
+本补丁为模型构造提供五项功能：
 
 1. **Band-compact SCDM：** 降低大能带计算中初始 Wannier 投影的内存需求。
 2. **Wigner–Seitz 库仑截断：** 采用与有限 k 网格匹配的积分区域，提供完整超胞和保留层状高度信息的两种表示。
 3. **物理相互作用模型：** 在同一轨道基底中投影真空库仑作用、均匀屏蔽、极化片和金属栅极所对应的相互作用。
 4. **孤立层响应（`CHI_TRUNCATION`）：** 用 `ALGO=CHI` 计算单层的静态 RPA 屏蔽，作为标定极化片长度的参照。
+5. **跨胞对密度（`WINT_PAIR_OFFSETS`）：** 用同一组波函数和 k 网格，把投影相互作用扩展到对密度跨相邻晶胞的矩阵元。
 
 Wannier 基底确定轨道电荷分布，物理核定义电荷之间的相互作用，有限积分区域规定它在 k 网格上的表示。固定 WAVECAR 和最终 WANPROJ 后，便可在同一组轨道中比较不同相互作用；这组轨道可以来自 PBE 或 PBE/SOC 计算。
 
@@ -1532,13 +1533,13 @@ K^{\mathrm{global}}_{mn}(\mathbf q)
 e^{-t^2\rho^2}e^{-t^2(x-x')^2}.
 ```
 
-面内因子在 WS 窗口内积分，法向矩阵元化为一维矩积分。极化片诱导项和栅极镜像项也有相应表示。通过这些矩积分，计算保留轨道厚度，并以积分表示处理库仑奇点。4.7 节中栅与片的交叉项是正则的，改用 Hankel 表示。
+面内因子在 WS 窗口内积分，法向矩阵元化为一维矩积分。极化片诱导项和栅极镜像项也有相应表示。通过这些矩积分，计算保留轨道厚度，并以积分表示处理库仑奇点。4.5 节中栅与片的交叉项是正则的，改用 Hankel 表示。
 
 ##### 密度区间与参考面的选择
 
 法向密度区间应包含材料和显著密度尾部，两端放在真空内。若材料层跨越周期坐标原点，先将原子坐标展开为连续的一层，再确定其参考面。在足够真空内移动 bare 模型的区间端点，可检查剩余的尾部误差和数值误差。
 
-`WINT_Z0` 是沿法向的绝对笛卡尔坐标，单位为 Å。对 bare/Yukawa，它确定密度区间中心；对 `RK_SHEET`，它同时确定极化片位置；对 `DUAL_GATE`，它同时确定两板中面；对 `DUAL_GATE_SHEET`，它同时确定两板中面和片的位置。因此，相对固定材料移动极化片或栅极会改变物理模型。几何层中心可作为初始估计，有效极化面与器件位置应依据实际环境选取。全局 Fourier 相位使这个坐标在 bare 情形下也参与有限区间投影。
+`WINT_Z0` 是沿法向的绝对笛卡尔坐标，单位为 Å。对 bare/Yukawa，它确定密度区间中心；对 `RK_SHEET`，它同时确定极化片位置；对 `DUAL_GATE_SHEET`，它同时确定两板中面，可选的片也位于此处；对 `DUAL_GATE_RADIAL`，它只确定区间中心。因此，相对固定材料移动极化片或栅极会改变物理模型。几何层中心可作为初始估计，有效极化面与器件位置应依据实际环境选取。全局 Fourier 相位使这个坐标在 bare 情形下也参与有限区间投影。
 
 面内窗口确定有限相互作用范围。趋近无限面积极限时，需要扩大该范围，并检查法向真空和 Fourier 分辨率。物理屏蔽参数定义在这一过程中保持固定的环境。
 
@@ -1548,14 +1549,14 @@ e^{-t^2\rho^2}e^{-t^2(x-x')^2}.
 
 对只依赖相对位移的裸库仑或 Yukawa 相互作用，可用完整 BvK WS 单元。对于较薄的单层，只要主要法向间距落在 BvK 截断内，且密度尾部足够小，`BVK_WS` 与开放法向表示可以在区域内部给出一致积分。两种有限区域的完整矩阵通常不同。
 
-极化片与栅极需要保留相互作用对各自高度的依赖。当前实现用 `SLAB_WS` 表示 `RK_SHEET` 和 `DUAL_GATE`；它也为 bare/Yukawa 提供保留厚度的开放法向参考。 `RK2D` 先将跃迁密度沿高度积分，使用同一面内 WS 基础，因此同样选择 `SLAB_WS`，法向积分消除了对 $`z_0`$ 的依赖。
+极化片与栅极需要保留相互作用对各自高度的依赖。当前实现用 `SLAB_WS` 表示 `RK_SHEET`、`DUAL_GATE_SHEET` 和 `DUAL_GATE_RADIAL`；它也为 bare/Yukawa 提供保留厚度的开放法向参考。 `RK2D` 先将跃迁密度沿高度积分，使用同一面内 WS 基础，因此同样选择 `SLAB_WS`，法向积分消除了对 $`z_0`$ 的依赖。
 
 | 比较项 | `BVK_WS` | `SLAB_WS` |
 |---|---|---|
 | 有限区域 | 完整三维 BvK WS 单元 | 面内 BvK WS 窗口与每个密度的法向区间 |
 | 法向静电作用 | 只依赖相对坐标的核 | 保留两个高度的开放或栅极边界 Green 函数 |
 | Fourier 算符 | 完整倒空间中的标量乘子 | 面内动量分量与法向矩阵 |
-| 物理核 | `BARE`、`YUKAWA` | `BARE`、`YUKAWA`、`RK_SHEET`、`RK2D`、`DUAL_GATE`、`DUAL_GATE_RADIAL`、`DUAL_GATE_SHEET` |
+| 物理核 | `BARE`、`YUKAWA` | `BARE`、`YUKAWA`、`RK_SHEET`、`RK2D`、`DUAL_GATE_SHEET`、`DUAL_GATE_RADIAL` |
 | 几何 | 一般晶格度量 | 第三矢量垂直面内，法向一个 k 点 |
 | 参考面 | 无需独立参考面 | 区间中心，并在相应模型中确定极化片或栅极位置 |
 | 主要用途 | 体材料或法向截断范围合适的局域单层 | 层状环境屏蔽及与其配套的有限厚度参考 |
@@ -1600,7 +1601,7 @@ WINT_Z0 = 0.0
 
 省略全部 `WINT_*` 标签时，`HFRCUT=-2` 沿用原有 bare-WS 的 PAW 补偿及局域修正构造；显式 `WINT_KERNEL=BARE` 使用完整重建密度。两者计算同一裸库仑律，以不同有限基组密度构造求值。比较不同物理核时，显式路径提供共同的密度参考，具体 PAW 投影见后文。
 
-屏蔽计算按第 4 节选择物理核及其参数，并保持最终 Wannier 基底固定。完整 `DUAL_GATE` 和 `DUAL_GATE_SHEET` 积分要求两块板包围整个密度区间，因此还需满足 $`d>L_z/2`$。
+屏蔽计算按第 4 节选择物理核及其参数，并保持最终 Wannier 基底固定。`DUAL_GATE_SHEET` 积分要求两块板包围整个密度区间，因此还需满足 $`d>L_z/2`$；`DUAL_GATE_RADIAL` 只要求 $`d>0`$。
 
 <a id="zh-kernels"></a>
 
@@ -1628,26 +1629,27 @@ W_r(\omega)=[1-vP_r(\omega)]^{-1}v.
 
 这一差别对二维材料尤其重要，因为电场会延伸到材料层之外，进入基底和器件环境。介质极化和金属栅极同时改变相互作用的强度与空间范围。在固定 Wannier 基底和单粒子带宽时，它们会改变 onsite 相互作用相对于带宽的大小，以及 onsite 与 off-center 项之间的比例。
 
-因此，核的选择应与所研究的物理响应相对应：Yukawa 描述均匀介质中的局域屏蔽，Rytova–Keldysh 模型描述集中在薄层上的极化，双栅极 Green 函数描述两块接地金属板上的诱导电荷，加栅极化片的 Green 函数把后两种响应耦合在一起。第 3 节的 WS 构造为这些核提供有限区域表示，各核则定义这一范围内的实际静电环境。
+因此，核的选择应与所研究的物理响应相对应：Yukawa 描述均匀介质中的局域屏蔽，Rytova–Keldysh 模型描述集中在薄层上的极化，双栅极 Green 函数描述两块接地金属板上的诱导电荷。在两板中面加入极化片后，同一 Green 函数把后两种响应耦合在一起；把两板的中面镜像和放到三维电荷间距上取值，得到径向栅极模型。第 3 节的 WS 构造为这些核提供有限区域表示，各核则定义这一范围内的实际静电环境。
 
-用于后续 fRG 计算时，屏蔽参数应对应环境以及从目标模型中消去的电子过程，保留的低能过程则由 fRG 流处理。这是低能模型中部分屏蔽相互作用的构造原则，见参考文献 [14](#references--参考文献)。$`\epsilon`$ 为相对介电常数，$`\epsilon_0`$ 为真空介电常数。屏蔽长度设定物理尺度，FFT 参数控制数值分辨率。
+用于后续 fRG 计算时，屏蔽参数应对应环境以及从目标模型中消去的电子过程，保留的低能过程则由 fRG 流处理。这是低能模型中部分屏蔽相互作用的构造原则，见参考文献 [14](#references--参考文献)。$`\epsilon`$（`WINT_EPSILON`，默认 1）为相对介电常数，$`\epsilon_0`$ 为真空介电常数。屏蔽长度设定物理尺度，FFT 参数控制数值分辨率。
 
-#### 4.1 真空中的库仑排斥
+#### 4.1 真空与均匀介质中的库仑排斥
 
 ```math
 K_0(\mathbf r,\mathbf r')=\frac{C}{|\mathbf r-\mathbf r'|},
 \qquad C=\frac{e^2}{4\pi\epsilon_0}.
 ```
 
-裸核提供真空中的相互作用参考。归一化轨道越集中，其静电自相互作用通常越大，从而提高 onsite 排斥。远离有限区域边界时，相隔足够远的局域电荷云趋于点电荷的 $`C/R`$ 相互作用，其中 $`R`$ 为电荷云的中心间距。电子结构计算确定 Wannier 电荷云的形状，介电屏蔽则由相互作用核引入。
+裸核提供真空中的相互作用参考。均匀背景介电常数使它除以 $`\epsilon`$。归一化轨道越集中，其静电自相互作用通常越大，从而提高 onsite 排斥。远离有限区域边界时，相隔足够远的局域电荷云趋于点电荷的 $`C/R`$ 相互作用，其中 $`R`$ 为电荷云的中心间距。电子结构计算确定 Wannier 电荷云的形状，随距离或位置变化的屏蔽则由相互作用核引入。
 
 | 关键词 | 定义 |
 |---|---|
 | `WINT_KERNEL=BARE` | 显式完整 PAW bare 投影 |
 | `WINT_BOUNDARY` | 默认 `BVK_WS`，也可选 `SLAB_WS` |
 | `WINT_Z0` | 仅 `SLAB_WS` 必需，用于确定数值积分区间 |
+| `WINT_EPSILON` | 均匀背景相对介电常数，默认 1，有限正值 |
 
-显式 `BARE` 应省略 `WINT_EPS` 和屏蔽长度。作为层状屏蔽模型的有限厚度参考时，使用与之相同的 `SLAB_WS` 区域和 $`z_0`$。
+对显式 `BARE`，`WINT_EPSILON` 把电荷放入均匀背景介质，核为 $`K_0/\epsilon`$；不接受屏蔽长度 `WINT_KAPPA`、`WINT_R0`、`WINT_GATE_D` 和 `WINT_OHNO_A`。作为层状屏蔽模型的有限厚度参考时，使用与之相同的 `SLAB_WS` 区域、$`z_0`$ 和 `WINT_EPSILON`。
 
 #### 4.2 均匀介质中的 Yukawa 屏蔽
 
@@ -1668,10 +1670,10 @@ K_Y(r)=\frac{C}{\epsilon}\frac{e^{-\kappa r}}r,
 |---|---|
 | `WINT_KERNEL=YUKAWA` | 指数屏蔽的径向相互作用 |
 | `WINT_KAPPA` | 必需，逆屏蔽长度 Å⁻¹，有限非负 |
-| `WINT_EPS` | 均匀背景相对介电常数，默认 1，有限正值 |
+| `WINT_EPSILON` | 均匀背景相对介电常数，默认 1，有限正值 |
 | `WINT_BOUNDARY` | `BVK_WS` 或 `SLAB_WS`；后者还需 `WINT_Z0` |
 
-$`\kappa=0`$ 时，核退化为同一区域上的 $`K_0/\epsilon`$；再取 $`\epsilon=1`$，即恢复显式 `BARE`。随着 $`\kappa`$ 增大，短尺度相对远程作用的贡献增加，需要相应的密度分辨率。
+$`\kappa=0`$ 时，核退化为同一区域上的 $`K_0/\epsilon`$，即相同 `WINT_EPSILON` 下显式 `BARE` 的核。随着 $`\kappa`$ 增大，短尺度相对远程作用的贡献增加，需要相应的密度分辨率。
 
 #### 4.3 极化片屏蔽与有限厚度轨道
 
@@ -1680,8 +1682,8 @@ $`\kappa=0`$ 时，核退化为同一区域上的 $`K_0/\epsilon`$；再取 $`\e
 把极化片放在 $`z_0`$，并用下面的 Poisson 问题定义 $`r_0`$：
 
 ```math
-\left[-\partial_z^2+q^2+2r_0q^2\delta(z-z_0)\right]
-G_s(q;z,z')=\frac{4\pi C}{\epsilon}\delta(z-z').
+\left\{\epsilon\left[-\partial_z^2+q^2\right]+2r_0q^2\delta(z-z_0)\right\}
+G_s(q;z,z')=4\pi C\,\delta(z-z').
 ```
 
 在两侧取衰减的自由空间解，得到
@@ -1689,39 +1691,39 @@ G_s(q;z,z')=\frac{4\pi C}{\epsilon}\delta(z-z').
 ```math
 G_s(q;z,z')=\frac{2\pi C}{\epsilon q}
 \left[e^{-q|z-z'|}
--\frac{r_0q}{1+r_0q}
+-\frac{r_0q}{\epsilon+r_0q}
  e^{-q(|z-z_0|+|z'-z_0|)}\right],\qquad q>0.
 ```
 
 第一项是背景库仑场，第二项是极化片诱导电荷产生的场。电势连续，法向导数满足
 
 ```math
-\partial_zG_s(z_0^+,z')-\partial_zG_s(z_0^-,z')
+\epsilon\left[\partial_zG_s(z_0^+,z')-\partial_zG_s(z_0^-,z')\right]
 =2r_0q^2G_s(z_0,z'),\qquad z'\ne z_0.
 ```
 
 这些条件确定极化片的诱导响应，解出上面的有限高度形式。源与观察点均在片上时，它退化为 [Cudazzo、Tokatly 与 Rubio (2011)](https://doi.org/10.1103/PhysRevB.84.085406) 推导的 Rytova–Keldysh 相互作用，其基础是 Rytova 与 Keldysh 的早期工作 [7–9](#references--参考文献)。
 
-在极化片上，$`r_0q/(1+r_0q)`$ 对短波长场的抑制更强。电荷位于片外时，指数因子还按它们到极化片的距离调节诱导响应。对于同侧且远离片的两团电荷，相对修正在足够大的 $`q`$ 下消失；远距离面内作用保留 $`C/(\epsilon\rho)`$ 尾部。片外重合电荷具有局域三维库仑奇点，片上电荷则具有对数 RK 奇点。这一近似把极化材料视为均匀背景介质中的单个理想平面。
+在极化片上，$`r_0q/(\epsilon+r_0q)`$ 对短波长场的抑制更强。电荷位于片外时，指数因子还按它们到极化片的距离调节诱导响应。对于同侧且远离片的两团电荷，相对修正在足够大的 $`q`$ 下消失；远距离面内作用保留 $`C/(\epsilon\rho)`$ 尾部。片外重合电荷具有局域三维库仑奇点，片上电荷则具有对数 RK 奇点。这一近似把极化材料视为均匀背景介质中的单个理想平面。
 
 | 关键词 | 定义 |
 |---|---|
 | `WINT_KERNEL=RK_SHEET` | 保留两个高度的理想极化片 Green 函数 |
 | `WINT_BOUNDARY=SLAB_WS` | 所需的边界表示 |
-| `WINT_R0` | 必需，片在背景介质中的屏蔽长度 $`r_0=2\pi\chi_{2D}/\epsilon`$，Å，有限非负 |
+| `WINT_R0` | 必需，片在真空中的屏蔽长度 $`r_0=2\pi\chi_{2D}`$，Å，有限非负 |
 | `WINT_Z0` | 必需，极化片位置和积分区间中心，Å |
-| `WINT_EPS` | 均匀背景相对介电常数，默认 1，有限正值 |
+| `WINT_EPSILON` | 均匀背景相对介电常数，默认 1，有限正值 |
 
-上述方程确定了约定：`WINT_R0` 是片在背景介质中的屏蔽长度，$`r_0=2\pi\chi_{2D}/\epsilon`$，$`\chi_{2D}`$ 是片的二维极化率，量纲为长度。两个电荷都在片上时，核为 $`2\pi C/[q(\epsilon+2\pi\chi_{2D}q)]`$。文献中对真空中的层给出的屏蔽长度 $`r_0^{\rm vac}=2\pi\chi_{2D}`$ 以 `WINT_R0` $`=r_0^{\rm vac}/\epsilon`$ 输入。$`r_0=0`$ 时，极化片响应消失，剩下有限高度的 $`K_0/\epsilon`$ 相互作用。
+上述方程确定了约定：`WINT_R0` 是片在真空中的屏蔽长度 $`r_0=2\pi\chi_{2D}`$，$`\chi_{2D}`$ 是片的二维极化率，量纲为长度。它只取决于材料，背景只通过 `WINT_EPSILON` 进入。两个电荷都在片上时，核为 $`2\pi C/[q(\epsilon+r_0q)]`$。$`r_0=0`$ 时，极化片响应消失，剩下有限高度的 $`K_0/\epsilon`$ 相互作用，即相同 `WINT_EPSILON` 下 `SLAB_WS` 的 `BARE`。
 
 #### 4.4 严格二维的 Rytova–Keldysh 相互作用
 
 当电荷厚度远小于所关注的长度尺度时，先将每个跃迁密度沿高度积分，再把得到的二维分布放在极化片上：
 
 ```math
-G_{2D}(q)=\frac{2\pi C}{\epsilon q(1+r_0q)},\qquad
-K_{2D}(\rho)=\frac{\pi C}{2\epsilon r_0}
-\left[H_0(\rho/r_0)-Y_0(\rho/r_0)\right],
+G_{2D}(q)=\frac{2\pi C}{q(\epsilon+r_0q)},\qquad
+K_{2D}(\rho)=\frac{\pi C}{2r_0}
+\left[H_0(\epsilon\rho/r_0)-Y_0(\epsilon\rho/r_0)\right],
 ```
 
 ```math
@@ -1733,9 +1735,9 @@ $`r_0>0`$ 时，实空间表达式包含 Struve 函数 $`H_0`$ 和第二类 Bess
 ```math
 K_{2D}(\rho)\simeq
 \begin{cases}
-\displaystyle\frac{C}{\epsilon r_0}
-\left[\ln\left(\frac{2r_0}{\rho}\right)-\gamma\right],&\rho\ll r_0,\\[6pt]
-\displaystyle\frac{C}{\epsilon\rho},&\rho\gg r_0.
+\displaystyle\frac{C}{r_0}
+\left[\ln\left(\frac{2r_0}{\epsilon\rho}\right)-\gamma\right],&\rho\ll r_0/\epsilon,\\[6pt]
+\displaystyle\frac{C}{\epsilon\rho},&\rho\gg r_0/\epsilon.
 \end{cases}
 ```
 
@@ -1745,19 +1747,19 @@ K_{2D}(\rho)\simeq
 |---|---|
 | `WINT_KERNEL=RK2D` | 作用于法向积分后密度的 RK 核 |
 | `WINT_BOUNDARY=SLAB_WS` | 所需的面内有限表示 |
-| `WINT_R0` | 必需，屏蔽长度 Å，有限非负，约定同 `RK_SHEET` |
-| `WINT_EPS` | 背景相对介电常数，默认 1，有限正值 |
+| `WINT_R0` | 必需，真空中的屏蔽长度 Å，有限非负，约定同 `RK_SHEET` |
+| `WINT_EPSILON` | 背景相对介电常数，默认 1，有限正值 |
 | `WINT_Z0` | 不设置；法向坐标已被积分掉 |
 
-$`r_0=0`$ 时，极限核是平面的 $`C/(\epsilon\rho)`$ 相互作用。恢复有限厚度 `BARE` 还需保留密度的法向坐标。这里的二维指电荷及极化模型，电场在三维空间中传播。
+$`r_0=0`$ 时，极限核是平面的 $`C/(\epsilon\rho)`$ 相互作用。恢复相同 `WINT_EPSILON` 下的有限厚度 `BARE` 还需保留密度的法向坐标。这里的二维指电荷及极化模型，电场在三维空间中传播。
 
-#### 4.5 两块接地金属板的镜像屏蔽
+#### 4.5 两块接地金属板与可选的中面极化片
 
 金属栅极通过诱导表面电荷屏蔽相互作用。两块理想接地板位于 $`z=z_0-d`$ 与 $`z=z_0+d`$，令 $`x=z-z_0`$，对应的静电问题为
 
 ```math
-(-\partial_x^2+q^2)G_g(q;x,x')
-=\frac{4\pi C}{\epsilon}\delta(x-x'),
+\epsilon\left[-\partial_x^2+q^2\right]G_g(q;x,x')
+=4\pi C\,\delta(x-x'),
 \qquad G_g(q;\pm d,x')=0.
 ```
 
@@ -1788,15 +1790,49 @@ K_0\left(\frac{(2j+1)\pi\rho}{2d}\right).
 
 最低横向模控制远距离尾部 $`\exp[-\pi\rho/(2d)]/\sqrt{\rho}`$，衰减尺度为 $`2d/\pi`$。完整的 gate 核包含全部横向模和两个电荷高度，因此同时描述空间衰减，以及电荷接近上板或下板时响应的变化。
 
+在加栅的二维绝缘体中，金属板与材料相互响应：片上的诱导电荷在金属中成像，板上的电荷又使片极化。因此 4.3 节的片修正与上面的平板响应不能直接相加。两板位于 $`x=\pm d`$（$`x=z-z_0`$），片位于 $`x=0`$，耦合问题为
+
+```math
+\left\{\epsilon\left[-\partial_x^2+q^2\right]+2r_0q^2\delta(x)\right\}W(q;x,x')
+=4\pi C\,\delta(x-x'),
+\qquad W(q;\pm d,x')=0.
+```
+
+其解等于平板 Green 函数减去一个秩一的片项：
+
+```math
+W(q;x,x')=G_g(q;x,x')
+-\frac{2\pi Cr_0}{\epsilon}
+\frac{\sinh[q(d-|x|)]\,\sinh[q(d-|x'|)]}{\cosh^2(qd)\,[\epsilon+r_0q\tanh(qd)]},
+```
+
+```math
+W(q;0,0)=\frac{2\pi C}{\epsilon q\coth(qd)+r_0q^2}.
+```
+
+金属板使势在 $`x=\pm d`$ 处为零，片项在 $`x=0`$ 处满足 4.3 节的导数跳跃。取 $`r_0=0`$ 回到 $`G_g`$，令 $`d\to\infty`$ 回到 `RK_SHEET`。$`q\to0`$ 时绝缘片不改变平板的 $`G_g(0)`$；有限 WS 窗口包含各个波长，其零 Fourier 系数仍会改变。两板距离不等、片两侧介质不同时的解见 [Gorbar 等 (2024)](https://doi.org/10.1103/PhysRevB.109.165145) 第 IV 节。
+
+算符对这一耦合 Green 函数施加面内 WS 窗口。$`r_0>0`$ 时，补丁将其写成
+
+```math
+W=G_g+\Delta G_s+X,\qquad
+\Delta G_s=-\frac{2\pi Cr_0}{\epsilon}\frac{e^{-q(|x|+|x'|)}}{\epsilon+r_0q}.
+```
+
+$`\Delta G_s`$ 就是 `RK_SHEET` 的诱导项。$`G_g`$ 与 $`\Delta G_s`$ 含库仑奇点与片的镜像奇点，沿用这两个模型的热核表示。余项 $`X`$ 是正则的，在密度区间上它的每一项至少带有因子 $`\exp[-q(2d-L_z/2)]`$。它的面内窗口由 Hankel 变换求得，需要在各 Hankel 节点上构造经 WS 窗口的 $`J_0(q|\boldsymbol\rho|)`$ 平面。对 $`X`$ 在两个高度上做奇异值分解可以减少平面数；OUTCAR 记录节点数、保留的秩、动量截断和舍去的奇异值比例。WS 窗口是线性的，三部分之和就是经窗口的耦合 Green 函数。先截断裸算符再加片屏蔽，得到的是另一个相互作用。
+
+电荷靠近片且 $`|\boldsymbol\rho|,r_0/\epsilon\ll d`$ 时，交叉项趋于常数 $`Cr_0\ln2/(\epsilon^2d^2)`$。它叠加在单位点电荷的平板移动 $`-C\ln2/(\epsilon d)`$ 上；对净电荷为零的跃迁密度，它的贡献为零。
+
 | 关键词 | 定义 |
 |---|---|
-| `WINT_KERNEL=DUAL_GATE` | 保留电荷高度的双接地板模型 |
+| `WINT_KERNEL=DUAL_GATE_SHEET` | 中面可含极化片的双接地板模型，保留两个电荷高度 |
 | `WINT_BOUNDARY=SLAB_WS` | 所需的边界表示 |
-| `WINT_GATE_D` | 必需，中面到每侧板的距离 $`d`$，Å；两板间距为 $`2d`$ |
-| `WINT_Z0` | 必需，两板中面及积分区间中心，Å |
-| `WINT_EPS` | 均匀间隔介质的相对介电常数，默认 1，有限正值 |
+| `WINT_GATE_D` | 必需，中面到每侧板的距离 $`d`$，Å；两板间距为 $`2d`$；要求 $`d>L_z/2`$ |
+| `WINT_R0` | 必需，片在真空中的屏蔽长度，Å，有限非负；取 0 即两块裸板；约定同 `RK_SHEET` |
+| `WINT_Z0` | 必需，两板中面、片的位置及积分区间中心，Å |
+| `WINT_EPSILON` | 均匀背景相对介电常数，默认 1，有限正值 |
 
-当前实现将整个密度区间放在两板之间，因此要求 $`d>L_z/2`$。这一条件来自这里采用的积分区域。$`d`$ 很大时，算符趋于有限高度的 $`K_0/\epsilon`$。Green 函数按上式的归一化进入每个两电子积分，多体 Hamiltonian 中的 1/2 用于成对计数。单电子镜像势另行贡献于跃迁和 onsite Hamiltonian。
+当前实现将整个密度区间放在两板之间，因此要求 $`d>L_z/2`$。这一条件来自这里采用的积分区域。`WINT_R0=0` 时片项与交叉项为零，只有两块板屏蔽。$`d`$ 很大时，算符趋于 `RK_SHEET`；$`r_0=0`$ 时趋于有限高度的 $`K_0/\epsilon`$，即相同 `WINT_EPSILON` 下的 `BARE`。Green 函数按上式的归一化进入每个两电子积分，多体 Hamiltonian 中的 1/2 用于成对计数。单电子镜像势另行贡献于跃迁和 onsite Hamiltonian。该选项描述对称的两块板、中面至多一张片、均匀背景以及静态响应 $`\Lambda(q)=r_0q^2`$。两板距离不等、多张片、分层介质和一般的 $`\Lambda(q)`$ 需要各自的 Green 函数。
 
 #### 4.6 双栅极中面势的径向延拓
 
@@ -1809,7 +1845,7 @@ K_a(s)=\frac{C}{\epsilon}\sum_{j=-\infty}^{\infty}
 K_0\left(\frac{(2n+1)\pi}{L}\sqrt{s^2+a^2}\right).
 ```
 
-当 $`a=0`$ 且两点都在中面时，该式等于完整的平板 Green 函数。径向延拓保留两点的高度差，同时移动两电荷会保持势值。完整平板解则分别依赖两点到金属板的距离。补丁使用同一套三维 PAW 跃迁密度和相同的 slab 积分域计算两种核。
+当 $`a=0`$ 且两点都在中面时，该式等于 4.5 节不含片的平板 Green 函数。径向延拓保留两点的高度差，同时移动两电荷会保持势值。完整平板解则分别依赖两点到金属板的距离。补丁使用同一套三维 PAW 跃迁密度和相同的 slab 积分域计算两种核。
 
 正的 $`a`$ 使重合点的势保持有限。Fischer 等的 Ohno 模型取 $`a=C/(\epsilon U_{\rm reg})`$。用其发表的式 (12) 做定量比较时，Bessel 函数自变量的分母对应 $`\xi=L=2d`$。投影后的在位能还取决于 Wannier 电荷在空间中的分布。[镜像和，式 (29)](https://doi.org/10.1103/PhysRevB.86.115447) · [Fischer 等，补充式 (11)–(13)](https://journals.aps.org/prx/supplemental/10.1103/gfzx-rrcr/supplementary.pdf)
 
@@ -1818,56 +1854,10 @@ RESPACK 的 `dual-gate-bare` 和 `dual-gate` 在有限晶胞积分前使用相�
 | 关键词 | 定义 |
 |---|---|
 | `WINT_KERNEL=DUAL_GATE_RADIAL` | 将中面双栅势延拓到三维相对距离 |
-| `WINT_BOUNDARY=SLAB_WS`、`WINT_Z0` | 使用与完整双栅极模型相同的面内 WS 区域和法向密度区间。`WINT_Z0` 在此设定区间中心。 |
+| `WINT_BOUNDARY=SLAB_WS`、`WINT_Z0` | 使用与 `DUAL_GATE_SHEET` 相同的面内 WS 区域和法向密度区间。`WINT_Z0` 在此设定区间中心。 |
 | `WINT_GATE_D` | 中面到每侧板的距离 $`d`$，单位 Å，取正值；两板间距为 $`2d`$ |
-| `WINT_OHNO_A` | Ohno 软化长度 $`a`$，单位 Å，取非负值，默认 0。它是固定长度，不随 `WINT_EPS` 缩放：$`U_{\rm reg}`$ 固定时，$`a=C/(\epsilon U_{\rm reg})`$ 随 $`\epsilon`$ 变化。仅用于径向双栅极 |
-| `WINT_EPS` | 均匀背景相对介电常数，默认 1 |
-
-#### 4.7 两块接地板之间的极化片
-
-在加栅的二维绝缘体中，金属板与材料相互响应：片上的诱导电荷在金属中成像，板上的电荷又使片极化。因此 4.3 与 4.5 节的片修正与栅修正不能直接相加。两板位于 $`x=\pm d`$（$`x=z-z_0`$），片位于 $`x=0`$，耦合问题为
-
-```math
-\left[-\partial_x^2+q^2+2r_0q^2\delta(x)\right]W(q;x,x')
-=\frac{4\pi C}{\epsilon}\delta(x-x'),
-\qquad W(q;\pm d,x')=0.
-```
-
-其解等于平板 Green 函数减去一个秩一的片项：
-
-```math
-W(q;x,x')=G_g(q;x,x')
--\frac{2\pi Cr_0}{\epsilon}
-\frac{\sinh[q(d-|x|)]\,\sinh[q(d-|x'|)]}{\cosh^2(qd)\,[1+r_0q\tanh(qd)]},
-```
-
-```math
-W(q;0,0)=\frac{2\pi C}{\epsilon\,[q\coth(qd)+r_0q^2]}.
-```
-
-金属板使势在 $`x=\pm d`$ 处为零，片项在 $`x=0`$ 处满足 4.3 节的导数跳跃。取 $`r_0=0`$ 回到 `DUAL_GATE`，令 $`d\to\infty`$ 回到 `RK_SHEET`。$`q\to0`$ 时绝缘片不改变平板的 $`G_g(0)`$；有限 WS 窗口包含各个波长，其零 Fourier 系数仍会改变。两板距离不等、片两侧介质不同时的解见 [Gorbar 等 (2024)](https://doi.org/10.1103/PhysRevB.109.165145) 第 IV 节。
-
-算符对这一耦合 Green 函数施加面内 WS 窗口。补丁将其写成
-
-```math
-W=G_g+\Delta G_s+X,\qquad
-\Delta G_s=-\frac{2\pi Cr_0}{\epsilon}\frac{e^{-q(|x|+|x'|)}}{1+r_0q}.
-```
-
-$`\Delta G_s`$ 就是 `RK_SHEET` 的诱导项。$`G_g`$ 与 $`\Delta G_s`$ 含库仑奇点与片的镜像奇点，沿用这两个模型的热核表示。余项 $`X`$ 是正则的，在密度区间上它的每一项至少带有因子 $`\exp[-q(2d-L_z/2)]`$。它的面内窗口由 Hankel 变换求得，需要在各 Hankel 节点上构造经 WS 窗口的 $`J_0(q|\boldsymbol\rho|)`$ 平面。对 $`X`$ 在两个高度上做奇异值分解可以减少平面数；OUTCAR 记录节点数、保留的秩、动量截断和舍去的奇异值比例。WS 窗口是线性的，三部分之和就是经窗口的耦合 Green 函数。先截断裸算符再加片屏蔽，得到的是另一个相互作用。
-
-电荷靠近片且 $`|\boldsymbol\rho|,r_0\ll d`$ 时，交叉项趋于常数 $`Cr_0\ln2/(\epsilon d^2)`$。它叠加在单位点电荷的平板移动 $`-C\ln2/(\epsilon d)`$ 上；对净电荷为零的跃迁密度，它的贡献为零。
-
-| 关键词 | 定义 |
-|---|---|
-| `WINT_KERNEL=DUAL_GATE_SHEET` | 中面放有极化片的双接地板模型，保留两个电荷高度 |
-| `WINT_BOUNDARY=SLAB_WS` | 所需的边界表示 |
-| `WINT_GATE_D` | 必需，中面到每侧板的距离 $`d`$，Å；要求 $`d>L_z/2`$ |
-| `WINT_R0` | 必需，片的屏蔽长度，Å，有限非负，约定同 `RK_SHEET` |
-| `WINT_Z0` | 必需，两板中面、片的位置及积分区间中心，Å |
-| `WINT_EPS` | 均匀背景相对介电常数，默认 1，有限正值 |
-
-`WINT_R0=0` 时结果与 `DUAL_GATE` 完全相同。该选项描述对称的两块板、位于中面的一张片、均匀背景以及静态响应 $`\Lambda(q)=r_0q^2`$。两板距离不等、多张片、分层介质和一般的 $`\Lambda(q)`$ 需要各自的 Green 函数。
+| `WINT_OHNO_A` | Ohno 软化长度 $`a`$，单位 Å，取非负值，默认 0。它是固定长度，不随 `WINT_EPSILON` 缩放：$`U_{\rm reg}`$ 固定时，$`a=C/(\epsilon U_{\rm reg})`$ 随 $`\epsilon`$ 变化。仅用于径向双栅极 |
+| `WINT_EPSILON` | 均匀背景相对介电常数，默认 1，有限正值 |
 
 <a id="zh-use"></a>
 
@@ -1900,15 +1890,16 @@ PAW 用平滑平面波部分和原子中心重建项表示波函数。为使所�
 ALGO = 2E4WA
 HFRCUT = -2
 NCORE = 1
-WINT_KERNEL = DUAL_GATE
+WINT_KERNEL = DUAL_GATE_SHEET
 WINT_BOUNDARY = SLAB_WS
 WINT_Z0 = 0.0
 WINT_GATE_D = 100.0
+WINT_R0 = 0.0
 ```
 
-参考面按实际结构设定。本例中，每块板距离该面 100 Å，即 10 nm。比较不同核时，保持 Wannier 基底和 PAW 数据集固定。VASP 按原有指标约定写出 VIJKL 和 VRijkl，并在文件头与 OUTCAR 中记录模型参数。后续将这些相互作用与同一 Wannier 基底中的 SAWF 单粒子 Hamiltonian 配套使用。
+参考面按实际结构设定。本例中，每块板距离该面 100 Å，即 10 nm；`WINT_R0 = 0.0` 表示两板之间没有极化片。比较不同核时，保持 Wannier 基底和 PAW 数据集固定。VASP 按原有指标约定写出 VIJKL 和 VRijkl，并在文件头与 OUTCAR 中记录模型参数。后续将这些相互作用与同一 Wannier 基底中的 SAWF 单粒子 Hamiltonian 配套使用。
 
-标量 $`\epsilon`$ 假定均匀各向同性介质，各向异性基底或多层器件则需要合适的有效模型，或更一般的 Poisson Green 函数。`DUAL_GATE_SHEET` 求解对称两板与中面一张片、均匀背景下的耦合问题；其他器件几何需要各自的 Green 函数。
+标量 $`\epsilon`$ 假定均匀各向同性介质，各向异性基底或多层器件则需要合适的有效模型，或更一般的 Poisson Green 函数。`DUAL_GATE_SHEET` 求解对称两板（可含中面一张片）、均匀背景下的问题；其他器件几何需要各自的 Green 函数。
 
 <a id="zh-convergence"></a>
 
@@ -1917,7 +1908,7 @@ WINT_GATE_D = 100.0
 - **轨道模型：** 选带、Wannier gauge 和单粒子能带表示决定参与相互作用的电荷云。
 - **法向真空与参考面：** $`I`$ 应包含显著密度尾部。对 bare，在真空中移动区间端点可检查有限区域表示；相对固定材料移动极化片或栅极，则改变了物理环境。
 - **空间范围：** 增大 BvK k 网格，扩大 WS 相互作用范围。
-- **核分辨率：** 在固定范围内细化 `WS_NGRID`。`WS_TOL` 设定内部构造与积分容差，所得矩阵元的收敛情况决定其数值精度。对 `DUAL_GATE_SHEET`，它还决定交叉项的动量截断和奇异值截断，同一面内网格也用于 $`J_0`$ 平面。
+- **核分辨率：** 在固定范围内细化 `WS_NGRID`。`WS_TOL` 设定内部构造与积分容差，所得矩阵元的收敛情况决定其数值精度。对含片（$`r_0>0`$）的 `DUAL_GATE_SHEET`，它还决定交叉项的动量截断和奇异值截断，同一面内网格也用于 $`J_0`$ 平面。
 - **密度分辨率：** 联合收敛 `VCUTOFF` 与 `NGX`/`NGY`/`NGZ`。短程及 onsite 作用涉及大动量密度分量，单独增大 `VCUTOFF` 可能达到现有 FFT 网格的分辨率上限。
 
 扩大密度网格后，若现有 CHGCAR 不再兼容，可在固定 WAVECAR 的相互作用投影中采用 `ICHARG=12`。单粒子模型继续使用既定的 SAWF Hamiltonian。在上述数值收敛检查中，屏蔽长度和介电常数始终定义所研究的物理模型。
@@ -1929,7 +1920,7 @@ WINT_GATE_D = 100.0
 ### 7. 孤立层的响应函数：`CHI_TRUNCATION`
 
 第 4 节的极化片模型需要材料的屏蔽长度。一种确定方法是计算未扭转参考层的静态 RPA 屏蔽，再用片模型拟合
-[Qiu、da Jornada 和 Louie](https://doi.org/10.1103/PhysRevB.93.235435)。参考层在真空中计算，拟合得到的是 $`r_0^{\rm vac}`$；背景为 `WINT_EPS` $`=\epsilon`$ 时，输入 `WINT_R0` $`=r_0^{\rm vac}/\epsilon`$（见 4.3 节）。超胞中的 `ALGO=CHI` 用周期库仑核
+[Qiu、da Jornada 和 Louie](https://doi.org/10.1103/PhysRevB.93.235435)。参考层在真空中计算，拟合得到的就是 `WINT_R0` 所取的真空屏蔽长度 $`r_0`$（见 4.3 节）。超胞中的 `ALGO=CHI` 用周期库仑核
 $`4\pi C/|\mathbf q+\mathbf G|^2`$ 构造介电矩阵，法向上的周期复本彼此极化。面内动量较小时，屏蔽相互作用趋向堆叠超晶格的值，而不是单层的裸相互作用。VASP 6.5 起的 `KERNEL_TRUNCATION` 作用于基态的 Hartree 势和离子势；响应函数的核另行构造，仍是周期的。
 
 `CHI_TRUNCATION = SLAB` 在所有 $`\mathbf q\neq0`$ 处把这个核换成
@@ -2003,7 +1994,7 @@ WINT_PAIR_OFFSETS = 1 0 0  -1 0 0  0 1 0  0 -1 0
 | 条件 | 原因 |
 |---|---|
 | 显式 `WINT_KERNEL`，`ALGO = 2E4WA`，`HFRCUT = -2` | 相位作用在 WINT 的完整密度路径上 |
-| 七种核，`BVK_WS` 与 `SLAB_WS` | 核对平移后的密度与对原有密度的作用方式相同 |
+| 全部核，`BVK_WS` 与 `SLAB_WS` | 核对平移后的密度与对原有密度的作用方式相同 |
 | `SLAB_WS` 下第三分量为零 | slab 只在面内周期 |
 | 各平移模 k 网格互不相同 | $`\mathbf d`$ 与 $`\mathbf d+N_i\mathbf a_i`$ 选出同一个密度；2×2 网格上 $`+\mathbf a_1`$ 与 $`-\mathbf a_1`$ 重合 |
 
@@ -2011,7 +2002,7 @@ VASP 在 VRijkl 旁写出 `VRDijkl`。其 `I J K L` 列与晶胞标号沿用 VRi
 
 $`D\cup(-D)`$ 中每个非零平移使每个处理 q 点的进程多存一份 $`N_{\mathrm{PW}}N_W^2\times16`$ 字节的密度；OUTCAR 在 q 循环前给出这部分内存，结束后给出新增步骤的耗时。设此标签不改变 VIJKL 和 VRijkl。q 点分配给同一 k 点组内的各进程；`KPAR` > 1 时每个组都重复整个 q 循环，因此应保持 `KPAR = 1`。
 
-实现在一个带自旋轨道耦合的双原子单层上做了验证。晶胞斜方且有起伏，没有对称性；八个旋量 Wannier 函数分布在四个不等价中心，k 网格为 3×3×1。`SLAB_WS` 下测试了全部七种核，`BVK_WS` 下测试了 `BARE` 与 `YUKAWA`。在 WANPROJ 中用相位平移各 Wannier 函数的归属晶胞后重算 VRijkl，结果与 `VRDijkl` 的对应块在 10⁻¹⁰ eV 的输出精度内一致；三组平移涵盖两个晶格方向和负平移。各块满足上式所含的交换与复共轭对称；bare 核下平移对密度的 Gram 矩阵在每个 q 上半正定。不设标签时，`vasp_std` 与 `vasp_ncl` 的 VRijkl、VIJKL 及 OUTCAR 数值内容都与上一版逐字节相同。
+实现在一个带自旋轨道耦合的双原子单层上做了验证。晶胞斜方且有起伏，没有对称性；八个旋量 Wannier 函数分布在四个不等价中心，k 网格为 3×3×1。`SLAB_WS` 下测试了全部核，`BVK_WS` 下测试了 `BARE` 与 `YUKAWA`。在 WANPROJ 中用相位平移各 Wannier 函数的归属晶胞后重算 VRijkl，结果与 `VRDijkl` 的对应块在 10⁻¹⁰ eV 的输出精度内一致；三组平移涵盖两个晶格方向和负平移。各块满足上式所含的交换与复共轭对称；bare 核下平移对密度的 Gram 矩阵在每个 q 上半正定。
 
 <a id="zh-install"></a>
 
