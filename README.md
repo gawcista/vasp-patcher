@@ -1253,6 +1253,13 @@ in that directory, because `--reverse` checks the source hashes for its own
 version. Recognized clean vendor or SCDM-only sources can use the current installer
 directly. The script retains source backups.
 
+Inputs written for earlier versions of the patch need three changes.
+`WINT_EPS` is now `WINT_EPSILON`; VASP ignores the old name without an error,
+so such a run uses $`\epsilon=1`$. `WINT_KERNEL = DUAL_GATE` becomes
+`DUAL_GATE_SHEET` with `WINT_R0 = 0`. `WINT_R0` is the vacuum screening
+length, so for $`\epsilon\ne1`$ enter the earlier value multiplied by
+$`\epsilon`$.
+
 Keep `apply_patch.sh` beside `vasp-patcher.patch` when deploying. The script
 checks the hash of the patch and of every source file it changes, and refuses
 any tree it does not recognize. This repository distributes
@@ -2025,6 +2032,8 @@ bash /path/to/current-package/apply_patch.sh --reverse "$VASP_WINT_SRC"
 ```
 
 随后换用新版安装包，检查、应用并重新编译。应在覆盖旧脚本与补丁，或在原目录执行 `git pull` 之前完成回退，因为 `--reverse` 按其配套版本核对源码哈希。可识别的干净原版或仅 SCDM 源码可直接使用当前安装脚本，脚本会保留源码备份。
+
+为早期版本写的输入需要改三处。`WINT_EPS` 现名 `WINT_EPSILON`；旧名会被 VASP 忽略而不报错，计算按 $`\epsilon=1`$ 进行。`WINT_KERNEL = DUAL_GATE` 改为 `DUAL_GATE_SHEET` 并加 `WINT_R0 = 0`。`WINT_R0` 现为真空屏蔽长度，$`\epsilon\ne1`$ 时填旧值乘以 $`\epsilon`$。
 
 部署时，将 `apply_patch.sh` 与 `vasp-patcher.patch` 放在同一目录。脚本会核对补丁和每个被改源码文件的哈希，不认识的源码树一律拒绝。本仓库分发第三方补丁； VASP 源码、可执行文件和 PAW 数据集由使用者通过授权渠道获取。
 
